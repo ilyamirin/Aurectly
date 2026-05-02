@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import html
 import json
 import os
 from collections import Counter
@@ -33,8 +32,7 @@ def load_state() -> dict[str, Any]:
 
 
 def service_url(name: str) -> str:
-    env_name = f"{name.upper()}_PUBLIC_URL"
-    return os.environ.get(env_name, DEFAULT_LINKS[name])
+    return os.environ.get(f"{name.upper()}_PUBLIC_URL", DEFAULT_LINKS[name])
 
 
 def candidate_score(candidate: dict[str, Any]) -> int:
@@ -46,9 +44,9 @@ def candidate_decision(candidate: dict[str, Any]) -> str:
 
 
 def next_action(candidate: dict[str, Any]) -> str:
-    state = candidate.get("state", "Unknown")
+    state = str(candidate.get("state", "Unknown"))
     decision = candidate_decision(candidate)
-    if "rejected" in str(state).lower() or decision == "reject":
+    if "rejected" in state.lower() or decision == "reject":
         return "Closed"
     if state == "Screening sent":
         return "Wait reply"
@@ -75,6 +73,10 @@ def active_count(candidates: list[dict[str, Any]]) -> int:
     return sum(1 for candidate in candidates if "rejected" not in str(candidate.get("state", "")).lower())
 
 
+def rejected_count(candidates: list[dict[str, Any]]) -> int:
+    return sum(1 for candidate in candidates if "rejected" in str(candidate.get("state", "")).lower())
+
+
 def avg_score(candidates: list[dict[str, Any]]) -> int:
     scored = [candidate_score(candidate) for candidate in candidates if candidate.get("cv_screen")]
     if not scored:
@@ -99,37 +101,64 @@ def format_time(value: Optional[str]) -> str:
         return value
 
 
-def css_class_for_state(state: str) -> str:
-    lowered = state.lower()
-    if "reject" in lowered:
-        return "danger"
-    if "screening" in lowered or "test" in lowered:
-        return "warning"
-    if "interview" in lowered or "advance" in lowered:
-        return "success"
-    return "neutral"
-
-
-def css_class_for_score(score: int) -> str:
-    if score >= 75:
-        return "success"
-    if score >= 50:
-        return "warning"
-    return "danger"
-
-
-def badge(label: str, kind: str = "neutral") -> str:
-    return f'<span class="badge badge-{kind}">{html.escape(label)}</span>'
-
-
-def chip_list(items: list[str], empty: str = "none", limit: int = 4) -> str:
+def join_signals(items: list[str], limit: int = 4) -> str:
     if not items:
-        return f'<span class="muted">{html.escape(empty)}</span>'
-    visible = items[:limit]
-    chips = "".join(f'<span class="chip">{html.escape(str(item))}</span>' for item in visible)
+        return "none"
+    visible = [str(item) for item in items[:limit]]
     if len(items) > limit:
-        chips += f'<span class="chip chip-more">+{len(items) - limit}</span>'
-    return chips
+        visible.append(f"+{len(items) - limit}")
+    return ", ".join(visible)
+
+
+def table_rows(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rows = []
+    for candidate in sorted(candidates, key=candidate_score, reverse=True):
+        screen = candidate.get("cv_screen", {})
+        rows.append(
+            {
+                "Score": candidate_score(candidate),
+                "Candidate": candidate.get("name", "Unknown"),
+                "State": candidate.get("state", "Unknown"),
+                "Decision": candidate_decision(candidate),
+                "Positive signals": join_signals(list(screen.get("positive_signals") or [])),
+                "Missing": join_signals(list(screen.get("missing_signals") or [])),
+                "Next": next_action(candidate),
+            }
+        )
+    return rows
+
+
+def render_sidebar(state: dict[str, Any], candidates: list[dict[str, Any]]) -> None:
+    counts = pipeline_counts(state)
+    columns = state.get("columns") or sorted(counts.keys())
+
+    st.sidebar.header("Pipeline")
+    if columns:
+        for column in columns:
+            st.sidebar.metric(str(column), counts.get(column, 0))
+    else:
+        st.sidebar.caption("No pipeline columns yet.")
+
+    st.sidebar.header("Services")
+    st.sidebar.write(f"Kanboard: linked")
+    st.sidebar.write(f"Mailpit: {outbound_mail_count(candidates)} mail")
+    st.sidebar.write(f"Nullclaw: {'healthy' if state.get('nullclaw_healthy') else 'unknown'}")
+    st.sidebar.write("Test runner: watching")
+    st.sidebar.write("Grafana: linked")
+
+    st.sidebar.header("Quick links")
+    for name in ("Kanboard", "Mailpit", "Grafana", "Authelia"):
+        st.sidebar.link_button(f"Open {name}", service_url(name), width="stretch")
+
+
+def render_kpis(state: dict[str, Any], candidates: list[dict[str, Any]]) -> None:
+    cols = st.columns(6)
+    cols[0].metric("Total", len(candidates), help="Candidates tracked")
+    cols[1].metric("Active", active_count(candidates), help="Still in funnel")
+    cols[2].metric("Rejected", rejected_count(candidates), help="Closed by bot")
+    cols[3].metric("Avg score", avg_score(candidates), help="Average CV fit score")
+    cols[4].metric("Mail", outbound_mail_count(candidates), help="Sent via Mailpit")
+    cols[5].metric("Last run", format_time(state.get("last_run_at")), help="Worker heartbeat")
 
 
 def render_candidate_table(candidates: list[dict[str, Any]]) -> None:
@@ -137,141 +166,66 @@ def render_candidate_table(candidates: list[dict[str, Any]]) -> None:
         st.info("No candidates yet. Run `docker compose exec recruiter-orchestrator python -m recruiter.seed`.")
         return
 
-    rows = []
-    for candidate in sorted(candidates, key=candidate_score, reverse=True):
-        screen = candidate.get("cv_screen", {})
-        score = candidate_score(candidate)
-        state = str(candidate.get("state", "Unknown"))
-        rows.append(
-            "<tr>"
-            f"<td>{badge(str(score), css_class_for_score(score))}</td>"
-            f"<td><strong>{html.escape(str(candidate.get('name', 'Unknown')))}</strong><br>"
-            f"<span class='muted'>{html.escape(str(candidate.get('email', '')))}</span></td>"
-            f"<td>{badge(state, css_class_for_state(state))}</td>"
-            f"<td>{badge(candidate_decision(candidate), css_class_for_state(candidate_decision(candidate)))}</td>"
-            f"<td>{chip_list(list(screen.get('positive_signals') or []))}</td>"
-            f"<td>{chip_list(list(screen.get('missing_signals') or []))}</td>"
-            f"<td><span class='next-action'>{html.escape(next_action(candidate))}</span></td>"
-            "</tr>"
-        )
-
-    table = (
-        "<div class='panel table-panel'>"
-        "<table class='candidate-table'>"
-        "<thead><tr>"
-        "<th>Score</th><th>Candidate</th><th>State</th><th>Decision</th>"
-        "<th>Positive signals</th><th>Missing</th><th>Next</th>"
-        "</tr></thead>"
-        f"<tbody>{''.join(rows)}</tbody>"
-        "</table></div>"
+    st.dataframe(
+        table_rows(candidates),
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%d"),
+            "Candidate": st.column_config.TextColumn("Candidate"),
+            "State": st.column_config.TextColumn("State"),
+            "Decision": st.column_config.TextColumn("Decision"),
+            "Positive signals": st.column_config.TextColumn("Positive signals"),
+            "Missing": st.column_config.TextColumn("Missing"),
+            "Next": st.column_config.TextColumn("Next"),
+        },
     )
-    st.markdown(table, unsafe_allow_html=True)
 
 
-def render_sidebar(state: dict[str, Any], candidates: list[dict[str, Any]]) -> None:
-    counts = pipeline_counts(state)
-    columns = state.get("columns") or sorted(counts.keys())
-
-    st.sidebar.markdown("### Pipeline")
-    for column in columns:
-        count = counts.get(column, 0)
-        kind = css_class_for_state(str(column))
-        st.sidebar.markdown(
-            f"<div class='side-row'><span>{html.escape(str(column))}</span>{badge(str(count), kind)}</div>",
-            unsafe_allow_html=True,
-        )
-
-    st.sidebar.markdown("### Services")
-    service_rows = [
-        ("Kanboard", "linked", "success"),
-        ("Mailpit", f"{outbound_mail_count(candidates)} mail", "success" if outbound_mail_count(candidates) else "neutral"),
-        ("Nullclaw", "healthy" if state.get("nullclaw_healthy") else "unknown", "success" if state.get("nullclaw_healthy") else "warning"),
-        ("Test runner", "watching", "success"),
-        ("Grafana", "linked", "success"),
-    ]
-    for name, status, kind in service_rows:
-        st.sidebar.markdown(
-            f"<div class='side-row'><span>{html.escape(name)}</span>{badge(status, kind)}</div>",
-            unsafe_allow_html=True,
-        )
-
-    st.sidebar.markdown("### Quick links")
-    for name in ("Kanboard", "Mailpit", "Grafana", "Authelia"):
-        st.sidebar.link_button(f"Open {name}", service_url(name), use_container_width=True)
-
-
-def render_kpis(state: dict[str, Any], candidates: list[dict[str, Any]]) -> None:
-    total = len(candidates)
-    rejected = sum(1 for candidate in candidates if "rejected" in str(candidate.get("state", "")).lower())
-    kpis = [
-        ("Total", total, "Candidates tracked"),
-        ("Active", active_count(candidates), "Still in funnel"),
-        ("Rejected", rejected, "Closed by bot"),
-        ("Avg score", avg_score(candidates), "CV fit score"),
-        ("Mail", outbound_mail_count(candidates), "Sent via Mailpit"),
-        ("Last run", format_time(state.get("last_run_at")), "Worker heartbeat"),
-    ]
-    cols = st.columns(len(kpis))
-    for col, (label, value, caption) in zip(cols, kpis):
-        col.markdown(
-            "<div class='kpi-card'>"
-            f"<div class='kpi-label'>{html.escape(label)}</div>"
-            f"<div class='kpi-value'>{html.escape(str(value))}</div>"
-            f"<div class='kpi-caption'>{html.escape(caption)}</div>"
-            "</div>",
-            unsafe_allow_html=True,
-        )
-
-
-def render_candidate_detail(candidate: dict[str, Any] | None) -> None:
+def render_candidate_detail(candidate: Optional[dict[str, Any]]) -> None:
     if not candidate:
-        st.markdown("<div class='panel empty-panel'>No candidate selected.</div>", unsafe_allow_html=True)
+        st.info("No candidate selected.")
         return
 
     screen = candidate.get("cv_screen", {})
-    score = candidate_score(candidate)
-    state = str(candidate.get("state", "Unknown"))
 
-    st.markdown(
-        "<div class='panel detail-panel'>"
-        f"<div class='detail-title'>{html.escape(str(candidate.get('name', 'Unknown')))}</div>"
-        f"<div class='muted'>{html.escape(str(candidate.get('email', '')))}</div>"
-        "<div class='detail-badges'>"
-        f"{badge(str(score), css_class_for_score(score))}"
-        f"{badge(state, css_class_for_state(state))}"
-        f"{badge(candidate_decision(candidate), css_class_for_state(candidate_decision(candidate)))}"
-        "</div>"
-        f"<p class='summary'>{html.escape(summarize(str(candidate.get('cv_text', ''))))}</p>"
-        "<div class='two-col'>"
-        f"<div><div class='section-label'>Positive</div>{chip_list(list(screen.get('positive_signals') or []), limit=8)}</div>"
-        f"<div><div class='section-label'>Missing</div>{chip_list(list(screen.get('missing_signals') or []), limit=8)}</div>"
-        "</div>"
-        "</div>",
-        unsafe_allow_html=True,
-    )
+    st.subheader(str(candidate.get("name", "Unknown")))
+    st.caption(str(candidate.get("email", "")))
 
-    questions = candidate.get("screening_questions") or []
-    with st.container(border=True):
-        st.markdown("#### Screening questions")
+    cols = st.columns(4)
+    cols[0].metric("Score", candidate_score(candidate))
+    cols[1].metric("State", candidate.get("state", "Unknown"))
+    cols[2].metric("Decision", candidate_decision(candidate))
+    cols[3].metric("Next", next_action(candidate))
+
+    st.write("CV summary")
+    st.info(summarize(str(candidate.get("cv_text", ""))))
+
+    signal_cols = st.columns(2)
+    signal_cols[0].write("Positive signals")
+    signal_cols[0].write(join_signals(list(screen.get("positive_signals") or []), limit=20))
+    signal_cols[1].write("Missing signals")
+    signal_cols[1].write(join_signals(list(screen.get("missing_signals") or []), limit=20))
+
+    questions_tab, email_tab, comment_tab = st.tabs(["Screening questions", "Last email", "Kanboard comment"])
+
+    with questions_tab:
+        questions = candidate.get("screening_questions") or []
         if questions:
             for index, item in enumerate(questions, start=1):
-                source = str(item.get("source", "question"))
-                question = str(item.get("question", ""))
-                st.markdown(f"{index}. `{source}` {question}")
+                st.write(f"{index}. [{item.get('source', 'question')}] {item.get('question', '')}")
         else:
             st.caption("Not generated yet.")
 
-    email = candidate.get("last_email")
-    with st.container(border=True):
-        st.markdown("#### Last email")
+    with email_tab:
+        email = candidate.get("last_email")
         if email:
-            st.markdown(f"**Subject:** {email.get('subject', '-')}")
+            st.write(f"Subject: {email.get('subject', '-')}")
             st.code(str(email.get("body", "")), language="text")
         else:
             st.caption("Not generated yet.")
 
-    with st.container(border=True):
-        st.markdown("#### Kanboard comment")
+    with comment_tab:
         comment = candidate.get("kanboard_comment")
         if comment:
             st.markdown(str(comment))
@@ -280,182 +234,45 @@ def render_candidate_detail(candidate: dict[str, Any] | None) -> None:
 
 
 def render_activity(events: list[dict[str, Any]], candidates: list[dict[str, Any]]) -> None:
-    st.markdown("<div class='panel-title'>Activity</div>", unsafe_allow_html=True)
+    st.subheader("Activity")
     if not events:
         st.caption("No events yet.")
     for event in reversed(events[-12:]):
         title = event.get("candidate") or event.get("message") or event.get("type", "event")
         state = event.get("state") or event.get("type", "")
-        timestamp = format_time(event.get("timestamp"))
-        st.markdown(
-            "<div class='timeline-row'>"
-            f"<div class='timeline-dot'></div><div><strong>{html.escape(str(title))}</strong>"
-            f"<div class='muted'>{html.escape(str(state))} - {html.escape(timestamp)}</div></div>"
-            "</div>",
-            unsafe_allow_html=True,
-        )
+        st.write(f"{format_time(event.get('timestamp'))} - {title}")
+        st.caption(str(state))
 
-    st.markdown("<div class='panel-title mail-title'>Outbound mail</div>", unsafe_allow_html=True)
+    st.subheader("Outbound mail")
     sent = [candidate for candidate in candidates if candidate.get("last_email")]
     if not sent:
         st.caption("No outbound mail yet.")
         return
     for candidate in sent[-6:]:
         email = candidate.get("last_email", {})
-        st.markdown(
-            "<div class='mail-row'>"
-            f"<strong>{html.escape(str(candidate.get('name', 'Unknown')))}</strong>"
-            f"<div class='muted'>{html.escape(str(email.get('subject', '-')))}</div>"
-            "</div>",
-            unsafe_allow_html=True,
-        )
-
-
-def inject_css() -> None:
-    st.markdown(
-        """
-        <style>
-        :root {
-            --text-strong: #111827;
-            --text-muted: #667085;
-            --line: #d9dee8;
-            --surface: #ffffff;
-            --surface-soft: #f6f8fb;
-            --green: #067647;
-            --green-bg: #dcfae6;
-            --amber: #b54708;
-            --amber-bg: #fffaeb;
-            --red: #b42318;
-            --red-bg: #fef3f2;
-            --blue: #175cd3;
-            --blue-bg: #eff4ff;
-        }
-        .block-container { padding-top: 1.3rem; padding-bottom: 2rem; max-width: 1500px; }
-        h1, h2, h3 { letter-spacing: 0 !important; }
-        .topbar {
-            border: 1px solid var(--line);
-            background: var(--surface);
-            padding: 18px 20px;
-            border-radius: 8px;
-            margin-bottom: 16px;
-        }
-        .topbar-title { font-size: 26px; line-height: 1.15; font-weight: 750; color: var(--text-strong); }
-        .topbar-subtitle { color: var(--text-muted); margin-top: 4px; font-size: 14px; }
-        .kpi-card {
-            border: 1px solid var(--line);
-            border-radius: 8px;
-            background: var(--surface);
-            padding: 13px 14px;
-            min-height: 94px;
-        }
-        .kpi-label, .section-label { color: var(--text-muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0; }
-        .kpi-value { color: var(--text-strong); font-size: 25px; line-height: 1.2; font-weight: 750; margin-top: 4px; }
-        .kpi-caption, .muted { color: var(--text-muted); font-size: 12px; }
-        .panel {
-            border: 1px solid var(--line);
-            border-radius: 8px;
-            background: var(--surface);
-            padding: 14px;
-        }
-        .table-panel { padding: 0; overflow: hidden; }
-        .candidate-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
-        .candidate-table th {
-            background: var(--surface-soft);
-            color: var(--text-muted);
-            text-align: left;
-            font-size: 11px;
-            text-transform: uppercase;
-            letter-spacing: 0;
-            padding: 10px 12px;
-            border-bottom: 1px solid var(--line);
-        }
-        .candidate-table td { padding: 11px 12px; border-bottom: 1px solid #eef1f6; vertical-align: top; }
-        .candidate-table tr:last-child td { border-bottom: 0; }
-        .badge, .chip {
-            display: inline-flex;
-            align-items: center;
-            min-height: 22px;
-            padding: 2px 8px;
-            border-radius: 999px;
-            font-size: 12px;
-            font-weight: 650;
-            margin: 1px 4px 3px 0;
-            white-space: nowrap;
-        }
-        .badge-success { background: var(--green-bg); color: var(--green); }
-        .badge-warning { background: var(--amber-bg); color: var(--amber); }
-        .badge-danger { background: var(--red-bg); color: var(--red); }
-        .badge-neutral { background: var(--blue-bg); color: var(--blue); }
-        .chip { background: #f2f4f7; color: #344054; font-weight: 560; }
-        .chip-more { color: var(--text-muted); }
-        .next-action { font-weight: 650; color: #344054; }
-        .side-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-            border-bottom: 1px solid #eef1f6;
-            padding: 6px 0;
-            font-size: 13px;
-        }
-        .detail-panel { margin-bottom: 10px; }
-        .detail-title { color: var(--text-strong); font-size: 22px; font-weight: 750; line-height: 1.2; }
-        .detail-badges { margin: 10px 0; }
-        .summary { color: #344054; font-size: 13px; line-height: 1.45; margin-bottom: 12px; }
-        .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-        .panel-title { font-size: 15px; font-weight: 750; color: var(--text-strong); margin-bottom: 8px; }
-        .timeline-row {
-            display: grid;
-            grid-template-columns: 12px 1fr;
-            gap: 9px;
-            padding: 8px 0;
-            border-bottom: 1px solid #eef1f6;
-        }
-        .timeline-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 999px;
-            background: var(--blue);
-            margin-top: 6px;
-        }
-        .mail-title { margin-top: 16px; }
-        .mail-row { padding: 8px 0; border-bottom: 1px solid #eef1f6; }
-        .empty-panel { color: var(--text-muted); }
-        div[data-testid="stSidebar"] { background: #fbfcfe; }
-        div[data-testid="stButton"] button:disabled { opacity: .55; }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+        st.write(str(candidate.get("name", "Unknown")))
+        st.caption(str(email.get("subject", "-")))
 
 
 st.set_page_config(page_title="Aurecly Recruiter", layout="wide")
-inject_css()
 
 state = load_state()
 candidates = list(state.get("candidates") or [])
 vacancy = state.get("vacancy") or {}
 vacancy_title = str(vacancy.get("title") or "No vacancy seeded yet")
 stack = str(vacancy.get("stack") or "")
-stack_status = "Healthy" if state.get("nullclaw_healthy") else "Attention"
-stack_kind = "success" if state.get("nullclaw_healthy") else "warning"
 
 render_sidebar(state, candidates)
 
-top_left, top_right = st.columns([5, 1.2])
-with top_left:
-    st.markdown(
-        "<div class='topbar'>"
-        f"<div class='topbar-title'>Aurecly Recruiter</div>"
-        f"<div class='topbar-subtitle'>{html.escape(vacancy_title)}</div>"
-        f"<div class='topbar-subtitle'>{html.escape(stack)}</div>"
-        "</div>",
-        unsafe_allow_html=True,
-    )
-with top_right:
-    st.markdown(f"{badge('Stack ' + stack_status, stack_kind)}", unsafe_allow_html=True)
-    st.caption(f"Last run: {format_time(state.get('last_run_at'))}")
-    if st.button("Refresh", use_container_width=True):
+header_left, header_right = st.columns([5, 1])
+with header_left:
+    st.title("Aurecly Recruiter")
+    st.caption(vacancy_title)
+    if stack:
+        st.caption(stack)
+with header_right:
+    st.metric("Stack", "healthy" if state.get("nullclaw_healthy") else "attention")
+    if st.button("Refresh", width="stretch"):
         st.rerun()
 
 if state.get("state_file_missing"):
@@ -463,25 +280,26 @@ if state.get("state_file_missing"):
 
 render_kpis(state, candidates)
 
-st.markdown("### Candidates")
+st.divider()
+st.subheader("Candidates")
 render_candidate_table(candidates)
 
 labels = [str(candidate.get("name", "Unknown")) for candidate in candidates]
 selected_label = st.selectbox("Selected candidate", labels, index=0 if labels else None, placeholder="Select candidate")
 selected_candidate = next((candidate for candidate in candidates if candidate.get("name") == selected_label), None)
 
-detail_col, activity_col = st.columns([2.1, 1])
+detail_col, activity_col = st.columns([2, 1])
 with detail_col:
     render_candidate_detail(selected_candidate)
     action_cols = st.columns(4)
-    action_cols[0].link_button("Open Kanboard", service_url("Kanboard"), use_container_width=True)
-    action_cols[1].link_button("Open Mailpit", service_url("Mailpit"), use_container_width=True)
-    action_cols[2].button("Retry candidate", disabled=True, use_container_width=True)
-    action_cols[3].button("Run once", disabled=True, use_container_width=True)
+    action_cols[0].link_button("Open Kanboard", service_url("Kanboard"), width="stretch")
+    action_cols[1].link_button("Open Mailpit", service_url("Mailpit"), width="stretch")
+    action_cols[2].button("Retry candidate", disabled=True, width="stretch")
+    action_cols[3].button("Run once", disabled=True, width="stretch")
     st.caption("Manual actions are planned for next iteration.")
 
 with activity_col:
     render_activity(list(state.get("events") or []), candidates)
     action_cols = st.columns(2)
-    action_cols[0].button("Advance", disabled=True, use_container_width=True)
-    action_cols[1].button("Reject", disabled=True, use_container_width=True)
+    action_cols[0].button("Advance", disabled=True, width="stretch")
+    action_cols[1].button("Reject", disabled=True, width="stretch")
