@@ -1,0 +1,41 @@
+{
+  "models": {
+    "providers": {
+      "openrouter": {}
+    }
+  },
+  "agents": {
+    "defaults": {
+      "model": {
+        "primary": "openrouter/qwen/qwen3.6-plus"
+      }
+    }
+  },
+  "channels": {
+    "cli": true
+  },
+  "gateway": {
+    "host": "::",
+    "port": 3000,
+    "allow_public_bind": true,
+    "require_pairing": false
+  },
+  "autonomy": {
+    "level": "supervised",
+    "workspace_only": true,
+    "max_actions_per_hour": 20
+  },
+  "memory": {
+    "profile": "markdown_only",
+    "backend": "markdown",
+    "auto_save": true
+  },
+  "security": {
+    "sandbox": {
+      "backend": "auto"
+    },
+    "audit": {
+      "enabled": true
+    }
+  }
+}

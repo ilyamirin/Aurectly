@@ -14,9 +14,10 @@ id_ed25519*
 data/
 state/
 submissions/
-nullclaw-data/config.json
 nullclaw-data/runtime/
 nullclaw-data/state/
+nullclaw-data/daemon_state.json
+nullclaw-data/workspace/.nullclaw/
 nullclaw-data/workspace/*.md
 
 # Python
@@ -45,4 +46,3 @@ build/
 *.log
 coverage/
 .coverage
-

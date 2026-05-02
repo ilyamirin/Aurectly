@@ -22,13 +22,15 @@ description = "Documented placeholders and examples"
 regexes = [
   '''your_[a-z0-9_]+_here''',
   '''CHANGE_ME_[A-Z0-9_]+''',
+  '''dev_only_[a-z0-9_]+''',
+  '''local-development-token''',
   '''example\.(com|org|net)''',
   '''127\.0\.0\.1''',
   '''localhost''',
 ]
 paths = [
+  '''docker-compose\.yml$''',
   '''\.env\.example$''',
   '''README\.md$''',
   '''docs/.*''',
 ]
-

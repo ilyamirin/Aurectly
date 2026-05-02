@@ -1,0 +1,29 @@
+{
+  "candidates": [
+    {
+      "name": "Nikita Sokolov",
+      "email": "nikita.sokolov@example.test",
+      "cv_text": "Senior Go Backend Engineer with 9 years of experience. Built low latency crypto exchange market-data services in Go: WebSocket feed handlers, order book reconstruction, sequence-gap recovery, Redis hot cache, Kafka/Redpanda pipelines, PostgreSQL storage, Prometheus metrics and OpenTelemetry traces. Used pprof, go test -race, benchmarks and Linux perf to reduce p99 latency. Owned trading risk controls and deployment to Kubernetes."
+    },
+    {
+      "name": "Alina Orlova",
+      "email": "alina.orlova@example.test",
+      "cv_text": "Go backend developer with 6 years in fintech payments. Designed Kafka event processing, PostgreSQL schemas, Redis rate limits, idempotent APIs and fraud-risk services. Comfortable with Docker, Kubernetes, Prometheus and pprof. Limited direct trading experience, but strong production backend ownership."
+    },
+    {
+      "name": "Pavel Martynov",
+      "email": "pavel.martynov@example.test",
+      "cv_text": "C++ systems engineer focused on low latency Linux networking, lock-free queues and exchange connectivity for equities. Built backend FIX gateways and market data parsers. Has written small Go services and understands order books, but most production work is modern C++ rather than Go."
+    },
+    {
+      "name": "Daria Petrova",
+      "email": "daria.petrova@example.test",
+      "cv_text": "Junior Go web developer. Built CRUD REST APIs, admin panels, simple PostgreSQL queries and Docker Compose deployments. No low latency, trading, exchange, Kafka, order book or performance profiling experience yet."
+    },
+    {
+      "name": "Roman Kuznetsov",
+      "email": "roman.kuznetsov@example.test",
+      "cv_text": "Python Java enterprise consultant. WordPress integrations, Selenium automation, manual QA coordination, Java enterprise reporting and generic cloud migration buzzwords. No production Go, no trading systems, no backend performance ownership and no low latency work."
+    }
+  ]
+}

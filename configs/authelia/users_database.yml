@@ -1,0 +1,8 @@
+users:
+  ilya:
+    displayname: "Ilya Mirin"
+    password: "$argon2id$v=19$m=65536,t=3,p=4$QmNLKfEeF5GYTF2kT+77ew$yGXfn8E0MRiflJl1sKGuV8+8iluTV/ccCT6el2py/J8"
+    email: ilya@example.test
+    groups:
+      - admins
+      - recruiters
