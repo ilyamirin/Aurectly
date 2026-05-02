@@ -9,12 +9,16 @@ services:
       - --entrypoints.websecure.address=:443
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
       - --log.level=INFO
     ports:
       - "127.0.0.1:${TRAEFIK_PORT:-8080}:80"
       - "127.0.0.1:${TRAEFIK_TLS_PORT:-8443}:443"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./configs/traefik:/etc/traefik/dynamic:ro
+      - ./data/certs:/certs:ro
     restart: unless-stopped
     networks:
       - edge

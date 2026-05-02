@@ -1,0 +1,4 @@
+tls:
+  certificates:
+    - certFile: /certs/aurecly-localhost.pem
+      keyFile: /certs/aurecly-localhost-key.pem
