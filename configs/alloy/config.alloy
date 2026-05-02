@@ -2,9 +2,29 @@ discovery.docker "containers" {
   host = "unix:///var/run/docker.sock"
 }
 
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "compose_project"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "compose_service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
 loki.source.docker "containers" {
   host       = "unix:///var/run/docker.sock"
-  targets    = discovery.docker.containers.targets
+  targets    = discovery.relabel.containers.output
   forward_to = [loki.write.default.receiver]
 }
 
@@ -35,8 +55,20 @@ otelcol.exporter.prometheus "default" {
 
 prometheus.remote_write "mimir" {
   endpoint {
-    url = "http://mimir:9009/api/v1/push"
+    url     = "http://mimir:9009/api/v1/push"
+    headers = {
+      "X-Scope-OrgID" = "fake",
+    }
   }
+}
+
+prometheus.scrape "aurecly_services" {
+  targets = [
+    {"__address__" = "recruiter-orchestrator:9100", "job" = "recruiter-orchestrator"},
+    {"__address__" = "test-runner-go:9101", "job" = "test-runner-go"},
+  ]
+  scrape_interval = "10s"
+  forward_to      = [prometheus.remote_write.mimir.receiver]
 }
 
 otelcol.exporter.loki "default" {
@@ -51,4 +83,3 @@ otelcol.exporter.otlp "tempo" {
     }
   }
 }
-

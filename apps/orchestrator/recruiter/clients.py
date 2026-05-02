@@ -4,11 +4,14 @@ import base64
 import json
 import os
 import smtplib
+import time
 from dataclasses import dataclass
 from email.message import EmailMessage
 from typing import Any, Dict, List, Optional
 
 import requests
+
+from .observability import log_event, metrics, span
 
 
 class KanboardError(RuntimeError):
@@ -24,18 +27,32 @@ class KanboardClient:
 
     def call(self, method: str, params: Optional[Dict[str, Any]] = None) -> Any:
         self._counter += 1
-        response = requests.post(
-            self.url,
-            auth=("jsonrpc", self.token),
-            json={"jsonrpc": "2.0", "method": method, "id": self._counter, "params": params or {}},
-            timeout=self.timeout,
-        )
-        if response.status_code >= 400:
-            raise KanboardError(f"Kanboard HTTP {response.status_code}: {response.text[:300]}")
-        payload = response.json()
-        if payload.get("error"):
-            raise KanboardError(json.dumps(payload["error"], sort_keys=True))
-        return payload.get("result")
+        started = time.monotonic()
+        labels = {"method": method}
+        with span("kanboard.jsonrpc", method=method):
+            try:
+                response = requests.post(
+                    self.url,
+                    auth=("jsonrpc", self.token),
+                    json={"jsonrpc": "2.0", "method": method, "id": self._counter, "params": params or {}},
+                    timeout=self.timeout,
+                )
+                metrics.set("aurecly_kanboard_api_latency_seconds", time.monotonic() - started, labels=labels)
+                if response.status_code >= 400:
+                    metrics.inc("aurecly_kanboard_api_calls_total", labels={**labels, "status": "http_error"})
+                    raise KanboardError(f"Kanboard HTTP {response.status_code}: {response.text[:300]}")
+                payload = response.json()
+                if payload.get("error"):
+                    metrics.inc("aurecly_kanboard_api_calls_total", labels={**labels, "status": "api_error"})
+                    raise KanboardError(json.dumps(payload["error"], sort_keys=True))
+                metrics.inc("aurecly_kanboard_api_calls_total", labels={**labels, "status": "ok"})
+                return payload.get("result")
+            except KanboardError:
+                raise
+            except Exception as exc:
+                metrics.inc("aurecly_kanboard_api_calls_total", labels={**labels, "status": "exception"})
+                log_event("kanboard_api_error", level="error", method=method, error=str(exc))
+                raise
 
     def get_or_create_project(self, name: str, description: str) -> int:
         for project in self.call("getAllProjects") or []:
@@ -144,8 +161,10 @@ class MailpitClient:
         message["To"] = to_address
         message["Subject"] = subject
         message.set_content(body)
-        with smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=10) as smtp:
-            smtp.send_message(message)
+        with span("mailpit.smtp.send", to=to_address, subject=subject):
+            with smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=10) as smtp:
+                smtp.send_message(message)
+        log_event("mail_sent", to=to_address, subject=subject)
 
     def list_messages(self) -> List[Dict[str, Any]]:
         response = requests.get(f"{self.api_url}/api/v1/messages", timeout=10)
@@ -179,9 +198,13 @@ class NullclawClient:
 
     def health(self) -> bool:
         try:
-            response = requests.get(f"{self.base_url}/health", timeout=5)
-            return response.status_code == 200
+            with span("nullclaw.health"):
+                response = requests.get(f"{self.base_url}/health", timeout=5)
+            healthy = response.status_code == 200
+            metrics.set("aurecly_nullclaw_healthy", 1 if healthy else 0)
+            return healthy
         except requests.RequestException:
+            metrics.set("aurecly_nullclaw_healthy", 0)
             return False
 
 

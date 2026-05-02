@@ -9,6 +9,22 @@ common:
     filesystem:
       dir: /var/lib/mimir
 
+distributor:
+  ring:
+    kvstore:
+      store: inmemory
+
+ingester:
+  ring:
+    kvstore:
+      store: inmemory
+    replication_factor: 1
+
+querier:
+  ring:
+    kvstore:
+      store: inmemory
+
 blocks_storage:
   backend: filesystem
   filesystem:
@@ -21,6 +37,11 @@ blocks_storage:
 compactor:
   data_dir: /var/lib/mimir/compactor
 
+store_gateway:
+  sharding_ring:
+    kvstore:
+      store: inmemory
+
 ruler_storage:
   backend: filesystem
   filesystem:
@@ -30,4 +51,3 @@ alertmanager_storage:
   backend: filesystem
   filesystem:
     dir: /var/lib/mimir/alertmanager
-

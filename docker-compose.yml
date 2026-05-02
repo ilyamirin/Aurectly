@@ -142,6 +142,8 @@ services:
       RADICALE_URL: http://radicale:5232
       STATE_DIR: /app/state
       SUBMISSIONS_DIR: /app/submissions
+      ORCHESTRATOR_METRICS_PORT: 9100
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
     volumes:
       - ./state:/app/state
       - ./submissions:/app/submissions
@@ -191,6 +193,7 @@ services:
     command: ["python3", "-m", "test_runner.worker"]
     environment:
       SUBMISSIONS_DIR: /app/submissions
+      TEST_RUNNER_METRICS_PORT: 9101
     volumes:
       - ./submissions:/app/submissions
       - ./assignments:/app/assignments:ro
@@ -244,6 +247,7 @@ services:
       - tempo
     restart: unless-stopped
     networks:
+      - internal
       - observability
 
   loki:
