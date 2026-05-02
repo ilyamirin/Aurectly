@@ -2,8 +2,8 @@
 
 define('LOG_DRIVER', 'stderr');
 define('MARKDOWN_ESCAPE_HTML', true);
-define('HIDE_LOGIN_FORM', true);
-define('DISABLE_LOGOUT', true);
+define('HIDE_LOGIN_FORM', false);
+define('DISABLE_LOGOUT', false);
 
 define('REVERSE_PROXY_AUTH', true);
 define('REVERSE_PROXY_USER_HEADER', 'REMOTE_USER');

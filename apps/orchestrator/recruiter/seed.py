@@ -35,11 +35,23 @@ def seed_local_state(state_dir: str, candidates: list[CandidateProfile]) -> None
 
 def seed_kanboard(client: KanboardClient, candidates: list[CandidateProfile]) -> int:
     vacancy = VacancyProfile.default_hft_go()
+    owner_username = os.environ.get("KANBOARD_OWNER_USERNAME", "ilya")
+    owner = client.get_user_by_name(owner_username)
+    owner_id = int(owner["id"]) if owner else 0
     project_id = client.get_or_create_project(vacancy.title, vacancy.stack)
+    if owner_id:
+        client.ensure_project_user(project_id, owner_id)
+        client.update_project_owner(project_id, owner_id)
     columns = client.ensure_columns(project_id, PIPELINE_COLUMNS)
     for candidate in candidates:
         title = f"{candidate.name} - {vacancy.title}"
-        task_id = client.get_or_create_task(project_id, columns[CandidateState.CV_RECEIVED.value], title, candidate.cv_text[:5000])
+        task_id = client.get_or_create_task(
+            project_id,
+            columns[CandidateState.CV_RECEIVED.value],
+            title,
+            candidate.cv_text[:5000],
+            owner_id,
+        )
         client.create_comment(task_id, f"## Candidate CV\n\nEmail: {candidate.email}\n\n{candidate.cv_text}")
     return project_id
 

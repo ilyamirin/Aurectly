@@ -56,6 +56,7 @@ services:
     volumes:
       - ./data/kanboard:/var/www/app/data
       - ./configs/kanboard/config.php:/var/www/app/config.php:ro
+      - ./configs/kanboard/nginx.conf:/etc/nginx/nginx.conf:ro
     labels:
       - traefik.enable=true
       - traefik.http.routers.kanboard.rule=Host(`${KANBOARD_HOST:-kanboard.aurecly.localhost}`)

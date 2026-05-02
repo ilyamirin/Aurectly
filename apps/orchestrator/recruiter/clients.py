@@ -50,19 +50,40 @@ class KanboardClient:
                 current[name] = int(self.call("addColumn", {"project_id": project_id, "title": name}))
         return current
 
-    def create_task(self, project_id: int, column_id: int, title: str, description: str) -> int:
+    def get_user_by_name(self, username: str) -> Optional[Dict[str, Any]]:
+        user = self.call("getUserByName", {"username": username})
+        return dict(user) if user else None
+
+    def ensure_project_user(self, project_id: int, user_id: int, role: str = "project-manager") -> None:
+        current_role = self.call("getProjectUserRole", {"project_id": project_id, "user_id": user_id})
+        if current_role:
+            if current_role != role:
+                self.call("changeProjectUserRole", {"project_id": project_id, "user_id": user_id, "role": role})
+            return
+        self.call("addProjectUser", {"project_id": project_id, "user_id": user_id, "role": role})
+
+    def update_project_owner(self, project_id: int, owner_id: int) -> bool:
+        return bool(self.call("updateProject", {"project_id": project_id, "owner_id": owner_id}))
+
+    def create_task(self, project_id: int, column_id: int, title: str, description: str, owner_id: int = 0) -> int:
         return int(
             self.call(
                 "createTask",
-                {"project_id": project_id, "column_id": column_id, "title": title, "description": description},
+                {"project_id": project_id, "column_id": column_id, "title": title, "description": description, "owner_id": owner_id},
             )
         )
 
-    def get_or_create_task(self, project_id: int, column_id: int, title: str, description: str) -> int:
+    def get_or_create_task(self, project_id: int, column_id: int, title: str, description: str, owner_id: int = 0) -> int:
         for task in self.get_tasks(project_id):
             if task.get("title") == title:
-                return int(task["id"])
-        return self.create_task(project_id, column_id, title, description)
+                task_id = int(task["id"])
+                if owner_id and int(task.get("owner_id") or 0) != owner_id:
+                    self.assign_task(task_id, owner_id)
+                return task_id
+        return self.create_task(project_id, column_id, title, description, owner_id)
+
+    def assign_task(self, task_id: int, owner_id: int) -> bool:
+        return bool(self.call("updateTask", {"id": task_id, "owner_id": owner_id}))
 
     def create_comment(self, task_id: int, content: str) -> int:
         return int(self.call("createComment", {"task_id": task_id, "user_id": 1, "content": content}))
