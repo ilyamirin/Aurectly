@@ -90,6 +90,7 @@ class KanboardClient:
         for task in self.get_tasks(project_id):
             if task.get("title") == title:
                 task_id = int(task["id"])
+                self.update_task_description(task_id, description)
                 if owner_id and int(task.get("owner_id") or 0) != owner_id:
                     self.assign_task(task_id, owner_id)
                 return task_id
@@ -98,8 +99,22 @@ class KanboardClient:
     def assign_task(self, task_id: int, owner_id: int) -> bool:
         return bool(self.call("updateTask", {"id": task_id, "owner_id": owner_id}))
 
+    def update_task_description(self, task_id: int, description: str) -> bool:
+        return bool(self.call("updateTask", {"id": task_id, "description": description}))
+
     def create_comment(self, task_id: int, content: str) -> int:
         return int(self.call("createComment", {"task_id": task_id, "user_id": 1, "content": content}))
+
+    def get_comments(self, task_id: int) -> List[Dict[str, Any]]:
+        return list(self.call("getAllComments", {"task_id": task_id}) or [])
+
+    def remove_comment(self, comment_id: int) -> bool:
+        return bool(self.call("removeComment", {"comment_id": comment_id}))
+
+    def remove_seed_comments(self, task_id: int, marker: str = "## Candidate CV") -> None:
+        for comment in self.get_comments(task_id):
+            if str(comment.get("comment") or "").startswith(marker):
+                self.remove_comment(int(comment["id"]))
 
     def get_tasks(self, project_id: int) -> List[Dict[str, Any]]:
         return list(self.call("getAllTasks", {"project_id": project_id, "status_id": 1}) or [])
