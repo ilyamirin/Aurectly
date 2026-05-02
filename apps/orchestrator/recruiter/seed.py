@@ -43,6 +43,8 @@ def seed_kanboard(client: KanboardClient, candidates: list[CandidateProfile]) ->
         client.ensure_project_user(project_id, owner_id)
         client.update_project_owner(project_id, owner_id)
     columns = client.ensure_columns(project_id, PIPELINE_COLUMNS)
+    client.remove_unlisted_empty_columns(project_id, PIPELINE_COLUMNS)
+    client.order_columns(project_id, PIPELINE_COLUMNS)
     for candidate in candidates:
         title = f"{candidate.name} - {vacancy.title}"
         task_id = client.get_or_create_task(

@@ -50,6 +50,19 @@ class KanboardClient:
                 current[name] = int(self.call("addColumn", {"project_id": project_id, "title": name}))
         return current
 
+    def remove_unlisted_empty_columns(self, project_id: int, allowed_names: List[str]) -> None:
+        allowed = set(allowed_names)
+        for column in self.call("getColumns", {"project_id": project_id}) or []:
+            if column.get("title") not in allowed:
+                self.call("removeColumn", {"column_id": int(column["id"])})
+
+    def order_columns(self, project_id: int, names: List[str]) -> None:
+        columns = {item["title"]: int(item["id"]) for item in self.call("getColumns", {"project_id": project_id}) or []}
+        for position, name in enumerate(names, start=1):
+            column_id = columns.get(name)
+            if column_id:
+                self.call("changeColumnPosition", {"project_id": project_id, "column_id": column_id, "position": position})
+
     def get_user_by_name(self, username: str) -> Optional[Dict[str, Any]]:
         user = self.call("getUserByName", {"username": username})
         return dict(user) if user else None
