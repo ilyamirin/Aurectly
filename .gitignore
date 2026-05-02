@@ -1,0 +1,48 @@
+# Local secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+
+# Runtime state and service data
+data/
+state/
+submissions/
+nullclaw-data/config.json
+nullclaw-data/runtime/
+nullclaw-data/state/
+nullclaw-data/workspace/*.md
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# Node / frontend tooling if added later
+node_modules/
+dist/
+build/
+.next/
+.vite/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Logs and coverage
+*.log
+coverage/
+.coverage
+
