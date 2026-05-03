@@ -33,7 +33,43 @@ Important persistence:
 - `data/`: service databases and local certificates; ignored by git.
 - `state/`: orchestrator/dashboard state; ignored by git.
 - `submissions/`: local candidate test submissions; ignored by git.
+- `nullclaw-data/runtime/`: generated nullclaw runtime config; ignored by git.
+- `nullclaw-data/workspace/memory/`: generated nullclaw markdown memory; ignored by git.
 - `seed_data/candidates.json`: canonical demo candidate profiles committed to git.
+
+## Telegram Bot and Kanboard Status
+
+The Telegram bot is powered by the nullclaw container plus the recruiter skill in `nullclaw-data/workspace/skills/recruiter/`. The bot source code is not modified.
+
+Runtime secrets for nullclaw are stored only in local `.env`:
+
+- `OPENROUTER_API_KEY`
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_OWNER_CHAT_ID`
+- `NULLCLAW_MODEL`
+
+On every nullclaw container start, `scripts/nullclaw-entrypoint.sh` renders `/nullclaw-data/runtime/config.json`. That runtime config is ignored by git and is recreated on restart/recreate, so secrets and command policy are not committed.
+
+Current Telegram behavior:
+
+- The bot can answer questions about vacancies, candidates, and pipeline status.
+- It reads current status from the internal orchestrator status API, which reads Kanboard first and falls back to local state only if Kanboard is unavailable.
+- It should answer in plain Russian and not paste raw JSON unless explicitly asked.
+- It does not mutate Kanboard, send email, move tasks, or run tests from Telegram.
+
+Internal status API endpoints:
+
+```text
+http://recruiter-orchestrator:9102/summary
+http://recruiter-orchestrator:9102/candidates
+http://recruiter-orchestrator:9102/candidate?query=Nikita
+```
+
+These endpoints are available only on the internal Docker network and are not exposed through Traefik.
+
+Nullclaw command policy is intentionally narrow. The runtime config allows `curl` for read-only status API calls plus basic read-only shell commands such as `cat`, `echo`, `head`, `ls`, `pwd`, and `tail`. Do not replace this with `allowed_commands: ["*"]` unless you intentionally want a much wider shell trust boundary.
+
+Side effects should be implemented in the orchestrator, not directly in nullclaw. For example, a future Telegram command such as “send screening to Nikita” should call an internal orchestrator command endpoint. The orchestrator should then reread Kanboard, validate state, apply idempotency, write comments, create email outbox items, move the task, and emit Telegram notifications.
 
 ## Email Delivery and Mailpit
 
@@ -310,7 +346,7 @@ Copy `.env.example` to `.env` and adjust values:
 - `NULLCLAW_MODEL`: model name, currently `openrouter/qwen/qwen3.6-plus`.
 - `TELEGRAM_BOT_TOKEN`: bot token for owner notifications.
 - `TELEGRAM_OWNER_CHAT_ID`: owner chat ID for Telegram notifications.
-- `KANBOARD_API_TOKEN`: Kanboard JSON-RPC API token.
+- `KANBOARD_API_TOKEN`: optional local override placeholder; the compose stack currently pins the local development Kanboard JSON-RPC token to `local-development-token` for service-to-service consistency.
 - `TRAEFIK_TLS_PORT`: local HTTPS port, default `8443`.
 - `*_HOST`: local hostnames used by Traefik routers.
 
@@ -324,6 +360,7 @@ Recruiting logic is split intentionally:
 - The Python orchestrator handles deterministic workflow steps, retries, and integrations.
 - nullclaw/openclaw is used through mounted workspace skills under `nullclaw-data/workspace/skills/`; bot source code is not modified.
 - Streamlit reads orchestrator state and links back to the source-of-truth services.
+- The orchestrator exposes a read-only internal status API on `recruiter-orchestrator:9102` for nullclaw and diagnostics.
 
 The current dashboard iteration is read-only. Manual actions such as retry, advance, and reject are planned but intentionally disabled in the UI for now.
 
@@ -342,6 +379,8 @@ Useful smoke checks after seeding:
 ```sh
 docker compose exec kanboard php -r '$db=new PDO("sqlite:/var/www/app/data/db.sqlite"); echo "tasks\t".$db->query("select count(*) from tasks")->fetchColumn()."\n";'
 docker compose exec kanboard php -r '$db=new PDO("sqlite:/var/www/app/data/db.sqlite"); echo "seed_comments\t".$db->query("select count(*) from comments where comment like \"## Candidate CV%\"")->fetchColumn()."\n";'
+docker compose exec nullclaw sh -lc 'curl -fsS http://recruiter-orchestrator:9102/summary'
+docker compose exec nullclaw sh -lc 'curl -fsS "http://recruiter-orchestrator:9102/candidate?query=Nikita"'
 ```
 
 Expected:
@@ -350,6 +389,7 @@ Expected:
 - `seed_comments` is `0`;
 - Kanboard shows the HFT Go vacancy project under user `ilya`;
 - each candidate task has a detailed CV in the task description.
+- nullclaw can read the internal status API and receives `source: kanboard`.
 - Grafana `Aurecly Overview` shows `5` candidates after Alloy has scraped the orchestrator metrics.
 
 ## Troubleshooting
@@ -458,6 +498,29 @@ Check `.env`:
 - `TELEGRAM_BOT_TOKEN` must be real.
 - `TELEGRAM_OWNER_CHAT_ID` must point to the owner chat.
 - Placeholder values are intentionally ignored by the notifier.
+
+### Telegram Bot Says Shell Commands Are Blocked
+
+Recreate nullclaw so the generated runtime config is refreshed:
+
+```sh
+docker compose up -d --force-recreate nullclaw
+docker compose exec nullclaw sh -lc 'nullclaw config validate'
+docker compose exec nullclaw sh -lc 'nullclaw status | head -20'
+```
+
+Expected:
+
+- config validation is `OK`;
+- status shows `Security: autonomy=full, workspace_only=yes`;
+- `scripts/nullclaw-entrypoint.sh` is mounted into the container;
+- `/nullclaw-data/runtime/config.json` includes the narrow `curl` allowlist.
+
+Then verify the exact read-only status call:
+
+```sh
+docker compose exec nullclaw sh -lc 'curl -fsS http://recruiter-orchestrator:9102/summary'
+```
 
 ## Security Notes
 
