@@ -66,6 +66,7 @@ scripts/bootstrap-demo.sh
 ```
 
 This starts the stack, seeds the Kanboard vacancy/candidates, seeds demo calendar slots, verifies Grafana provisioning, and checks the recruiter tool layer.
+The demo calendar is stored under the `team/aurecly-demo` Radicale collection by default.
 
 ## Local URLs
 
@@ -168,6 +169,8 @@ Bootstrap is non-destructive. `reset-demo.sh --yes-reset-demo` is the explicit d
 This project's own code and documentation are licensed under the [MIT License](LICENSE). Third-party services, images, packages, APIs, models, and generated assets keep their own licenses or terms; see [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).
 
 Do not commit `.env`, generated certificates, runtime databases, Mailpit data, nullclaw runtime config, or submissions. Enable hooks with:
+
+Radicale is configured for this local MVP with its own HTTP authentication disabled. Keep it behind Traefik/Authelia and do not expose the internal `radicale:5232` service directly.
 
 ```bash
 git config core.hooksPath .githooks

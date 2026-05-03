@@ -89,6 +89,7 @@ Important variables:
 - `AURECLY_RECRUITER_CRON`: enables the nullclaw scheduled recruiter agent, default `1`.
 - `AURECLY_RECRUITER_CRON_EXPRESSION`: cron schedule for the recruiter agent, default every minute.
 - `AURECLY_RECRUITER_METRICS_DAEMON`: metrics-only Python process switch, default `1`. It exposes `nullclaw:9100/metrics` and syncs observability data from Kanboard/Mailpit without applying recruiter pipeline decisions.
+- `RADICALE_CALENDAR_OWNER`: CalDAV owner path used for the demo calendar collection, default `team`. The resulting internal collection URL is `http://radicale:5232/team/aurecly-demo/`.
 
 Do not commit `.env`. The hook blocks staged env files and likely secrets.
 
@@ -168,6 +169,8 @@ Development SSO:
 
 - username: `ilya`
 - password: `aurecly-dev`
+
+Calendar browser access is protected by the same Authelia SSO gate as the other user-facing services. Radicale's own Basic Auth is intentionally disabled for the local MVP; internal tools use the owner path configured by `RADICALE_CALENDAR_OWNER`.
 
 ## Seeded Demo Data
 
@@ -436,6 +439,7 @@ scripts/local_smoke.sh
 - Telegram and OpenRouter secrets belong only in `.env`.
 - Runtime nullclaw config is generated under `nullclaw-data/runtime/`, which is ignored.
 - Kanboard API token is the local MVP token `local-development-token`; do not reuse it outside local development.
+- Radicale has `auth.type = none` in `configs/radicale/config`; keep `radicale:5232` on the internal Compose network and access it externally only through Traefik with the Authelia middleware.
 - Candidate email is untrusted input. The runtime parses it as data and keeps side effects behind deterministic policy gates.
 
 ## Repository Layout
