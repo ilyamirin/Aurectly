@@ -6,8 +6,9 @@ import hashlib
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+from .calendar import RadicaleCalendarClient
 from .clients import KanboardClient, MailpitClient
-from .content import assignment_email, cv_screen_comment, email_delivered_comment
+from .content import assignment_email, cv_screen_comment, email_delivered_comment, final_interview_email
 from .artifacts import (
     ArtifactValidationError,
     discover_assignments,
@@ -104,6 +105,7 @@ class RecruiterRuntime:
         assignments_dir: str = "/app/assignments",
         email_delivery_mode: str = "mailpit",
         homework_evaluator: Optional[Callable[[str, str, str], Dict[str, object]]] = None,
+        calendar: Optional[RadicaleCalendarClient] = None,
     ) -> None:
         self.store = RuntimeStore(state_dir)
         self.kanboard = kanboard
@@ -112,6 +114,7 @@ class RecruiterRuntime:
         self.email_delivery_mode = email_delivery_mode
         self.vacancy = VacancyProfile.default_hft_go()
         self.homework_evaluator = homework_evaluator or evaluate_homework_submission
+        self.calendar = calendar
 
     def project_context(self) -> Dict[str, Any]:
         for project in self.kanboard.get_projects():
@@ -311,6 +314,17 @@ class RecruiterRuntime:
             return inbound
         return {"action": "none"}
 
+    def sync_observability_once(self) -> Dict[str, Any]:
+        started = time.monotonic()
+        ctx = self.project_context()
+        tasks = self.kanboard.get_tasks(int(ctx["project_id"]))
+        self.sync_metrics(tasks, ctx["columns_by_id"])
+        duration = time.monotonic() - started
+        metrics.set("aurecly_recruiter_tick_duration_seconds", duration)
+        metrics.set("aurecly_recruiter_metrics_sync_duration_seconds", duration)
+        log_event("recruiter_metrics_sync_completed", duration_seconds=round(duration, 3), task_count=len(tasks))
+        return {"action": "metrics_sync", "task_count": len(tasks), "duration_seconds": round(duration, 3)}
+
     def next_inbound_action(self, project_id: int, columns_by_id: Dict[int, str]) -> Optional[Dict[str, Any]]:
         for summary in self.mailpit.list_messages():
             message_id = str(summary.get("ID") or summary.get("Id") or summary.get("id") or "")
@@ -499,11 +513,53 @@ class RecruiterRuntime:
         )
         if passed:
             metrics.inc("aurecly_policy_decisions_total", labels={"decision": "final_interview", "stage": "homework"})
-            self.add_comment_once(task_id, "## Final interview decision", "## Final interview decision\n\nHomework passed. Move candidate to final interview.")
+            interview = self.schedule_final_interview(task_id, candidate, assignment, score)
+            if interview.get("scheduling_failed"):
+                self.add_comment_once(task_id, "## Final interview decision", "## Final interview decision\n\nHomework passed. Final interview scheduling requires manual handling.")
+                self.move_task_to_state(project_id, task_id, CandidateState.TEST_SUBMITTED.value, column_ids)
+                return {"action": "homework_reply", "passed": passed, "score": score, "interview": interview}
+            self.add_comment_once(task_id, "## Final interview decision", "## Final interview decision\n\nHomework passed. Final interview calendar event created and candidate notification handled.")
             self.move_task_to_state(project_id, task_id, CandidateState.FINAL_INTERVIEW.value, column_ids)
         else:
             self.move_task_to_state(project_id, task_id, CandidateState.TEST_REJECTED.value, column_ids)
-        return {"action": "homework_reply", "passed": passed, "score": score}
+        return {"action": "homework_reply", "passed": passed, "score": score, "interview": interview if passed else {"scheduled": False}}
+
+    def schedule_final_interview(self, task_id: int, candidate: CandidateProfile, assignment: Assignment, score: int) -> Dict[str, Any]:
+        if self.calendar is None:
+            error = "calendar client is not configured"
+            self.add_comment_once(task_id, "## Final interview scheduling failed", f"## Final interview scheduling failed\n\nReason: {error}")
+            return {"scheduled": False, "scheduling_failed": True, "error": error}
+        try:
+            slot = self.calendar.schedule_final_interview(task_id, candidate.name, candidate.email, self.vacancy.title)
+        except Exception as exc:
+            error = str(exc)[:800]
+            log_event("final_interview_scheduling_failed", level="error", task_id=task_id, error=error)
+            self.add_comment_once(task_id, "## Final interview scheduling failed", f"## Final interview scheduling failed\n\nReason: {error}")
+            return {"scheduled": False, "scheduling_failed": True, "error": error}
+        subject, body = final_interview_email(candidate, self.vacancy, task_id, slot)
+        email_sent = self.send_mail(task_id, "final_interview", candidate.email, subject, body, f"email:final_interview:{task_id}:{slot.calendar_uid}:{subject}")
+        email_status = "sent" if email_sent else ("suppressed" if self.email_delivery_mode != "mailpit" else "already sent")
+        self.add_comment_once(
+            task_id,
+            "## Final interview scheduled",
+            (
+                "## Final interview scheduled\n\n"
+                f"Slot: {slot.starts_at} - {slot.ends_at} UTC\n\n"
+                f"Calendar UID: {slot.calendar_uid}\n\n"
+                f"Assignment: {assignment.slug}\n\n"
+                f"Homework score: **{score}/100**\n\n"
+                f"Email subject: {subject}\n\n"
+                f"Email delivery: {email_status}"
+            ),
+        )
+        log_event("final_interview_scheduled", task_id=task_id, starts_at=slot.starts_at, ends_at=slot.ends_at, calendar_uid=slot.calendar_uid, email_status=email_status)
+        return {
+            "scheduled": True,
+            "starts_at": slot.starts_at,
+            "ends_at": slot.ends_at,
+            "calendar_uid": slot.calendar_uid,
+            "email_sent": email_sent,
+        }
 
     def promote_to_intake(self, query: str) -> Dict[str, Any]:
         ctx = self.project_context()
@@ -544,4 +600,11 @@ def runtime_from_env() -> RecruiterRuntime:
         ),
         assignments_dir=os.environ.get("ASSIGNMENTS_DIR", "/app/assignments"),
         email_delivery_mode=os.environ.get("EMAIL_DELIVERY_MODE", "mailpit"),
+        calendar=RadicaleCalendarClient(
+            os.environ["RADICALE_URL"],
+            os.environ.get("RADICALE_USERNAME", "team"),
+            os.environ.get("RADICALE_PASSWORD", "local-calendar-password"),
+        )
+        if os.environ.get("RADICALE_URL")
+        else None,
     )

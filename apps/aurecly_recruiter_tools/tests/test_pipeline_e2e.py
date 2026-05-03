@@ -105,6 +105,34 @@ class FakeMailpitClient:
         raise KeyError(message_id)
 
 
+class FakeCalendarClient:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+        self.events = []
+
+    def schedule_final_interview(self, task_id: int, candidate_name: str, candidate_email: str, vacancy_title: str):
+        if self.fail:
+            raise RuntimeError("calendar unavailable")
+        from aurecly_recruiter_tools.calendar import InterviewSlot
+
+        slot = InterviewSlot(
+            scheduled=True,
+            starts_at="2026-05-05T10:00:00Z",
+            ends_at="2026-05-05T11:00:00Z",
+            calendar_uid=f"aurecly-final-interview-task-{task_id}",
+        )
+        self.events.append(
+            {
+                "task_id": task_id,
+                "candidate_name": candidate_name,
+                "candidate_email": candidate_email,
+                "vacancy_title": vacancy_title,
+                "slot": slot,
+            }
+        )
+        return slot
+
+
 PASSING_ORDERBOOK_SOLUTION = """
 ```go.mod
 module candidate/orderbook
@@ -252,10 +280,12 @@ class RecruiterPipelineE2ETest(unittest.TestCase):
             kanboard = FakeKanboardClient()
             kanboard.column = CandidateState.BOT_INTAKE.value
             mailpit = FakeMailpitClient()
+            calendar = FakeCalendarClient()
             runtime = RecruiterRuntime(
                 tmpdir,
                 kanboard,
                 mailpit,
+                calendar=calendar,
                 assignments_dir="assignments",
                 email_delivery_mode="mailpit",
                 homework_evaluator=lambda body, slug, assignments_dir: {"passed": True, "score": 100, "output": "ok"},
@@ -281,11 +311,77 @@ class RecruiterPipelineE2ETest(unittest.TestCase):
             mailpit.inject_candidate_reply(f"Re: {assignment_subject}", PASSING_ORDERBOOK_SOLUTION)
             action = runtime.next_action()
             self.assertEqual(action["action"], "homework_reply")
-            runtime.apply_artifact(action["request_id"], json.dumps(homework_artifact()))
+            result = runtime.apply_artifact(action["request_id"], json.dumps(homework_artifact()))
 
             self.assertEqual(kanboard.column, CandidateState.FINAL_INTERVIEW.value)
+            self.assertTrue(result["interview"]["scheduled"])
+            self.assertEqual(result["interview"]["starts_at"], "2026-05-05T10:00:00Z")
+            self.assertEqual(len(calendar.events), 1)
+            self.assertIn("Final interview", mailpit.messages[-1]["Subject"])
+            self.assertIn("2026-05-05T10:00:00Z", mailpit.messages[-1]["Text"])
             self.assertTrue(any("## Homework test result" in item["comment"] for item in kanboard.comments))
             self.assertTrue(any("## Final interview decision" in item["comment"] for item in kanboard.comments))
+            self.assertTrue(any("## Final interview scheduled" in item["comment"] for item in kanboard.comments))
+            mail_count = len(mailpit.messages)
+            event_count = len(calendar.events)
+
+            duplicate = runtime.apply_artifact(action["request_id"], json.dumps(homework_artifact()))
+
+            self.assertFalse(duplicate["applied"])
+            self.assertEqual(len(mailpit.messages), mail_count)
+            self.assertEqual(len(calendar.events), event_count)
+
+    def test_final_interview_calendar_event_is_created_when_email_delivery_is_off(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kanboard = FakeKanboardClient()
+            kanboard.column = CandidateState.TEST_SENT.value
+            kanboard.create_comment(11, "## Coding assignment sent\n\nAssignment: orderbook-best-bid-ask\n\nSubject: Test assignment [AUR-TASK-11]")
+            mailpit = FakeMailpitClient()
+            calendar = FakeCalendarClient()
+            runtime = RecruiterRuntime(
+                tmpdir,
+                kanboard,
+                mailpit,
+                calendar=calendar,
+                assignments_dir="assignments",
+                email_delivery_mode="off",
+                homework_evaluator=lambda body, slug, assignments_dir: {"passed": True, "score": 100, "output": "ok"},
+            )
+            mailpit.inject_candidate_reply("Re: Test assignment [AUR-TASK-11]", PASSING_ORDERBOOK_SOLUTION)
+
+            action = runtime.next_action()
+            result = runtime.apply_artifact(action["request_id"], json.dumps(homework_artifact()))
+
+            self.assertEqual(kanboard.column, CandidateState.FINAL_INTERVIEW.value)
+            self.assertTrue(result["interview"]["scheduled"])
+            self.assertFalse(result["interview"]["email_sent"])
+            self.assertEqual(len(calendar.events), 1)
+            self.assertEqual(len(mailpit.messages), 1)
+            self.assertTrue(any("Email delivery: suppressed" in item["comment"] for item in kanboard.comments))
+
+    def test_calendar_failure_keeps_passed_homework_in_test_submitted_for_manual_scheduling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kanboard = FakeKanboardClient()
+            kanboard.column = CandidateState.TEST_SENT.value
+            kanboard.create_comment(11, "## Coding assignment sent\n\nAssignment: orderbook-best-bid-ask\n\nSubject: Test assignment [AUR-TASK-11]")
+            mailpit = FakeMailpitClient()
+            runtime = RecruiterRuntime(
+                tmpdir,
+                kanboard,
+                mailpit,
+                calendar=FakeCalendarClient(fail=True),
+                assignments_dir="assignments",
+                email_delivery_mode="mailpit",
+                homework_evaluator=lambda body, slug, assignments_dir: {"passed": True, "score": 100, "output": "ok"},
+            )
+            mailpit.inject_candidate_reply("Re: Test assignment [AUR-TASK-11]", PASSING_ORDERBOOK_SOLUTION)
+
+            action = runtime.next_action()
+            result = runtime.apply_artifact(action["request_id"], json.dumps(homework_artifact()))
+
+            self.assertEqual(kanboard.column, CandidateState.TEST_SUBMITTED.value)
+            self.assertTrue(result["interview"]["scheduling_failed"])
+            self.assertTrue(any("## Final interview scheduling failed" in item["comment"] for item in kanboard.comments))
 
     def test_manual_return_to_bot_intake_creates_new_cv_screen_action(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -355,6 +451,11 @@ class RecruiterPipelineE2ETest(unittest.TestCase):
             self.assertFalse(result["applied"])
             self.assertEqual(result["reason"], "artifact validation failed")
             self.assertTrue(any("## Bot manual review required" in item["comment"] for item in kanboard.comments))
+
+            retry = runtime.next_action()
+
+            self.assertEqual(retry["action"], "cv_screen")
+            self.assertEqual(retry["request_id"], action["request_id"])
 
     def test_sync_metrics_exports_durable_mail_counts_from_store_and_mailpit(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

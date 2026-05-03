@@ -86,7 +86,7 @@ Important variables:
 - `EMAIL_DELIVERY_MODE`: `mailpit` by default in compose; `off` suppresses SMTP delivery; `live` is reserved and not implemented.
 - `AURECLY_RECRUITER_CRON`: enables the nullclaw scheduled recruiter agent, default `1`.
 - `AURECLY_RECRUITER_CRON_EXPRESSION`: cron schedule for the recruiter agent, default every minute.
-- `AURECLY_RECRUITER_DAEMON`: legacy Python daemon switch, default `0`.
+- `AURECLY_RECRUITER_METRICS_DAEMON`: metrics-only Python process switch, default `1`. It exposes `nullclaw:9100/metrics` and syncs observability data from Kanboard/Mailpit without applying recruiter pipeline decisions.
 
 Do not commit `.env`. The hook blocks staged env files and likely secrets.
 
@@ -233,9 +233,11 @@ Current behavior:
    - The runtime copies assignment tests into a temp workspace and runs `go test ./...` inside the nullclaw container.
    - Nullclaw reviews the deterministic test result as a strict JSON artifact.
    - The tool layer writes `## Homework submission received` and `## Homework test result`.
-   - Passing submissions move to `Final interview`; failing submissions move to `Test rejected`.
+   - Passing submissions schedule the earliest available 60-minute Radicale slot, send a final-interview email, write `## Final interview scheduled`, and move to `Final interview`.
+   - Failing submissions move to `Test rejected`.
+   - If scheduling fails, the task moves to `Test submitted` and gets `## Final interview scheduling failed` for manual handling.
 
-Interview scheduling through Radicale is seeded but not fully automated yet.
+`Final interview` means the homework passed, a calendar event exists in Radicale, and the candidate notification was handled. With `EMAIL_DELIVERY_MODE=off`, the event is still created and the Kanboard comment records `Email delivery: suppressed`.
 
 ## Email Flow
 
@@ -246,6 +248,7 @@ Outbound:
 - `EMAIL_DELIVERY_MODE=mailpit` sends recruiter email via SMTP to Mailpit.
 - `EMAIL_DELIVERY_MODE=off` suppresses SMTP delivery but still allows comments/state changes.
 - `EMAIL_DELIVERY_MODE=live` is reserved and currently behaves as unsupported/suppressed.
+- Final-interview emails are sent only after a passing homework result and a successful Radicale event creation.
 
 Inbound:
 
@@ -341,7 +344,8 @@ Dashboard PromQL is scoped to `job="nullclaw-recruiter"` so old historical `recr
 8. Run another recruiter cycle and confirm the task reaches `Screening answered` and then `Test sent` for an advancing candidate.
 9. Reply to the assignment email with fenced Go files.
 10. Run another recruiter cycle and confirm the task reaches `Final interview` or `Test rejected`.
-11. Open Grafana and confirm candidate counts, processed mail, policy decisions, logs, and metrics update.
+11. For a passing candidate, confirm Radicale has `Final interview: <candidate>`, Mailpit has the final-interview email, and Kanboard has `## Final interview scheduled`.
+12. Open Grafana and confirm candidate counts, processed mail, policy decisions, logs, and metrics update.
 
 ## CLI Reference
 

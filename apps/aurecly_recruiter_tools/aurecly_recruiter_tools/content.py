@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import List
 
+from .calendar import InterviewSlot
 from .models import Assignment, CandidateProfile, ScreeningQuestion, ScreeningResult, VacancyProfile
 
 
@@ -56,6 +57,21 @@ def assignment_email(candidate: CandidateProfile, vacancy: VacancyProfile, task_
             f"{assignment.summary}\n\n"
             "Reply with your Go solution as fenced files named go.mod, main.go, and any extra .go files.\n"
             f"Please keep {token} in the subject when replying.\n\n"
+            "Best regards,\nAurecly Recruiting"
+        ),
+    )
+
+
+def final_interview_email(candidate: CandidateProfile, vacancy: VacancyProfile, task_id: int, slot: InterviewSlot) -> tuple[str, str]:
+    token = f"[AUR-TASK-{task_id}]"
+    return (
+        f"Final interview for {vacancy.title} {token}",
+        (
+            f"Hi {candidate.name},\n\n"
+            "Good news: your screening and test assignment results are strong, and we would like to invite you to the final interview.\n\n"
+            f"Interview slot: {slot.starts_at} - {slot.ends_at} UTC.\n\n"
+            f"The interview is for {vacancy.title}. The team calendar event has been created on our side.\n\n"
+            f"Please keep {token} in the subject if you reply with any questions.\n\n"
             "Best regards,\nAurecly Recruiting"
         ),
     )

@@ -102,7 +102,7 @@ Nullclaw's recruiter skill then:
 4. sends screening/rejection/assignment email through Mailpit when `EMAIL_DELIVERY_MODE=mailpit`;
 5. processes candidate replies from Mailpit by `[AUR-TASK-<id>]`;
 6. evaluates Go homework with deterministic `go test` gates;
-7. moves passing candidates to `Final interview`.
+7. creates a Radicale calendar event, emails the candidate, and moves passing candidates to `Final interview`.
 
 ## Useful Commands
 
