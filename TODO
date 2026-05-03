@@ -1,0 +1,19 @@
+Recruiter pipeline follow-up
+
+- Reprocessing a candidate through screening can skip fresh Kanboard comments when
+  older comments already start with the same idempotency markers:
+  `## Candidate screening answers`, `## Bot screening evaluation`, and
+  `## Coding assignment sent`.
+- Observed with Mikhail Antonov: the new screening reply was processed and the
+  task moved to `Test sent`, but new screening comments were not added because
+  comments from a previous run already existed.
+- Fix idea: make screening-stage comment markers include the current request id
+  or message id, similar to how CV screen comments include `Run: ...`.
+
+- Generalize pipeline idempotency to be stage-run scoped. When a candidate is
+  manually moved back to an earlier stage, new side effects for that stage must
+  not be blocked by older keys from a previous pass. For example,
+  `email:assignment:<task_id>:<subject>` should include the screening
+  `request_id` or message id, and homework processing should similarly be tied
+  to the assignment run. This should let the pipeline resume from the returned
+  stage while preserving duplicate protection within the same stage run.
