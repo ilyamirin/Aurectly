@@ -1,5 +1,18 @@
 Recruiter pipeline follow-up
 
+- Investigate why screening-answer evaluation takes too long. Recent Sofia
+  Lebedeva screening reply stayed pending while the cron agent held an
+  OpenRouter LLM request for roughly minute-scale time, delaying the move to the
+  next stage.
+
+- Fix the nullclaw recruiter cron security-policy ambiguity around
+  `aurecly-recruiter apply-artifact`. Pavel Martynov's run reported
+  `Command not allowed by security policy` even though the artifact later
+  applied and the candidate moved to `Test sent`. Make the cron prompt/config
+  explicitly allow recruiter pipeline side effects via `aurecly-recruiter`,
+  especially `aurecly-recruiter apply-artifact *`, while keeping general shell
+  diagnostics restricted.
+
 - Reprocessing a candidate through screening can skip fresh Kanboard comments when
   older comments already start with the same idempotency markers:
   `## Candidate screening answers`, `## Bot screening evaluation`, and

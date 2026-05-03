@@ -183,6 +183,8 @@ class NullclawComposeConfigTest(unittest.TestCase):
         self.assertIn('default_kanboard_auth="local-development-token"', wrapper)
         self.assertIn('export KANBOARD_API_TOKEN="${KANBOARD_API_TOKEN:-$default_kanboard_auth}"', wrapper)
         self.assertIn('export MAILPIT_API_URL="${MAILPIT_API_URL:-http://mailpit:8025}"', wrapper)
+        self.assertIn('export RADICALE_URL="${RADICALE_URL:-http://radicale:5232}"', wrapper)
+        self.assertIn('export RADICALE_CALENDAR_OWNER="${RADICALE_CALENDAR_OWNER:-team}"', wrapper)
         self.assertIn('export STATE_DIR="${STATE_DIR:-/app/state}"', wrapper)
         self.assertIn('export ASSIGNMENTS_DIR="${ASSIGNMENTS_DIR:-/app/assignments}"', wrapper)
         self.assertIn('export EMAIL_DELIVERY_MODE="${EMAIL_DELIVERY_MODE:-mailpit}"', wrapper)
