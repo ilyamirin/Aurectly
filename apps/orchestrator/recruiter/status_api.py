@@ -84,6 +84,33 @@ def kanboard_snapshot(client: KanboardClient) -> Dict[str, Any]:
     }
 
 
+def _candidate_name_from_title(title: str) -> str:
+    return str(title or "Unknown").split(" - ")[0].strip() or "Unknown"
+
+
+def enrich_snapshot_from_runtime_state(snapshot: Dict[str, Any], state_dir: Optional[str] = None) -> Dict[str, Any]:
+    try:
+        state = StateStore(state_dir or _state_dir()).load()
+    except Exception as exc:
+        log_event("status_api_runtime_enrichment_skipped", level="warning", error=str(exc))
+        return snapshot
+    runtime_by_name = {str(candidate.get("name") or ""): dict(candidate) for candidate in state.get("candidates", [])}
+    enriched = []
+    for item in snapshot.get("candidates", []):
+        name = _candidate_name_from_title(str(item.get("title") or ""))
+        runtime = runtime_by_name.get(name, {})
+        merged = {**runtime, **item, "name": name, "state": item.get("column") or runtime.get("state") or "Unknown"}
+        enriched.append(merged)
+    snapshot["candidates"] = enriched
+    if state.get("events") is not None:
+        snapshot["events"] = state.get("events", [])
+    if state.get("last_run_at"):
+        snapshot["last_run_at"] = state["last_run_at"]
+    if "nullclaw_healthy" in state:
+        snapshot["nullclaw_healthy"] = state.get("nullclaw_healthy")
+    return snapshot
+
+
 def local_state_snapshot(state_dir: Optional[str] = None) -> Dict[str, Any]:
     state = StateStore(state_dir or _state_dir()).load()
     candidates = [
@@ -115,12 +142,13 @@ def local_state_snapshot(state_dir: Optional[str] = None) -> Dict[str, Any]:
 
 def status_snapshot(client_factory: ClientFactory = env_client, state_dir: Optional[str] = None) -> Dict[str, Any]:
     try:
-        return kanboard_snapshot(client_factory())
+        snapshot = kanboard_snapshot(client_factory())
     except Exception as exc:
         log_event("status_api_kanboard_fallback", level="warning", error=str(exc))
         snapshot = local_state_snapshot(state_dir)
         snapshot["kanboard_error"] = str(exc)
         return snapshot
+    return enrich_snapshot_from_runtime_state(snapshot, state_dir)
 
 
 def candidate_detail(query: str, client_factory: ClientFactory = env_client, state_dir: Optional[str] = None) -> Dict[str, Any]:

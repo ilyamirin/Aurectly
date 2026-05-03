@@ -31,12 +31,15 @@ Observability data flow:
 Important persistence:
 
 - `data/`: service databases and local certificates; ignored by git.
+- `data/kanboard`, `data/grafana`, `data/mimir`, `data/loki`, `data/tempo`, `data/alloy`, `data/radicale`, and `data/mailpit`: service state reused across container recreate.
 - `state/aurecly_orchestrator.db`: SQLite runtime store for orchestrator pipeline cache, command queue, email outbox, notification history, and migration metadata; ignored by git.
 - `state/*.json.migrated.bak`: legacy JSON backups created after first SQLite migration; ignored by git.
 - `submissions/`: local candidate test submissions; ignored by git.
 - `nullclaw-data/runtime/`: generated nullclaw runtime config; ignored by git.
 - `nullclaw-data/workspace/memory/`: generated nullclaw markdown memory; ignored by git.
 - `seed_data/candidates.json`: canonical demo candidate profiles committed to git.
+
+Container recreate does not reset the demo. Docker Compose bind-mounts these directories back into recreated containers. Use `scripts/reset-demo.sh --yes-reset-demo` only when you want to intentionally reset demo workflow state.
 
 ## Telegram Bot and Kanboard Status
 
@@ -188,8 +191,7 @@ Validate and start the stack:
 
 ```sh
 docker compose config
-docker compose up -d --build
-docker compose exec recruiter-orchestrator python -m recruiter.seed
+scripts/bootstrap-demo.sh
 ```
 
 Dev SSO login:
@@ -255,13 +257,13 @@ Traefik also binds HTTP on `127.0.0.1:8080`, mostly for local diagnostics.
 
 ## Seeding Demo Data
 
-Seed the local demo:
+Bootstrap the local demo without destroying existing progress:
 
 ```sh
-docker compose exec recruiter-orchestrator python -m recruiter.seed
+docker compose exec recruiter-orchestrator python -m recruiter.seed --mode bootstrap
 ```
 
-The seed command is idempotent and can be run multiple times. It:
+`bootstrap` is the default seed mode and can be run repeatedly. It:
 
 - creates or updates the Kanboard project for the HFT Go vacancy;
 - creates the recruiting pipeline columns;
@@ -271,7 +273,18 @@ The seed command is idempotent and can be run multiple times. It:
 - assigns the project and candidate tasks to `ilya`;
 - creates or updates one task per candidate;
 - overwrites each task description with the canonical LinkedIn-style CV from `seed_data/candidates.json`;
-- removes old seed-origin comments starting with `## Candidate CV`.
+- removes old seed-origin comments starting with `## Candidate CV`;
+- creates deterministic Radicale team availability events for final-interview scheduling;
+- preserves existing Kanboard task columns and process comments;
+- preserves SQLite command history, email outbox, notification history, and candidate runtime cache.
+
+Reset the demo only when you intentionally want a clean start:
+
+```sh
+scripts/reset-demo.sh --yes-reset-demo
+```
+
+`reset-demo` is destructive for demo data. It moves all seeded candidates back to `CV received`, removes known bot process comments, clears SQLite command/outbox/notification runtime tables, reseeds local candidate cache, and clears Mailpit messages when requested by the reset script.
 
 Comments are intentionally reserved for runtime process history: bot decisions, generated questions, email draft and delivery events, parsed replies, scores, test-assignment events, sandbox results, rejections, and interview scheduling.
 
@@ -374,7 +387,13 @@ docker compose down
 Run seed:
 
 ```sh
-docker compose exec recruiter-orchestrator python -m recruiter.seed
+docker compose exec recruiter-orchestrator python -m recruiter.seed --mode bootstrap
+```
+
+Reset demo state:
+
+```sh
+scripts/reset-demo.sh --yes-reset-demo
 ```
 
 View service status:
@@ -444,6 +463,7 @@ Useful smoke checks after seeding:
 ```sh
 docker compose exec kanboard php -r '$db=new PDO("sqlite:/var/www/app/data/db.sqlite"); echo "tasks\t".$db->query("select count(*) from tasks")->fetchColumn()."\n";'
 docker compose exec kanboard php -r '$db=new PDO("sqlite:/var/www/app/data/db.sqlite"); echo "seed_comments\t".$db->query("select count(*) from comments where comment like \"## Candidate CV%\"")->fetchColumn()."\n";'
+docker compose exec recruiter-orchestrator python -c 'from recruiter.runtime_store import RuntimeStore; print(RuntimeStore("/app/state").table_counts())'
 docker compose exec nullclaw sh -lc 'aurecly-orchestrator-api GET /summary'
 docker compose exec nullclaw sh -lc 'aurecly-orchestrator-api GET "/candidate?query=Nikita"'
 docker compose exec nullclaw sh -lc 'aurecly-orchestrator-api POST "/commands/screening/send?query=Nikita"'
@@ -459,6 +479,12 @@ Expected:
 - nullclaw can read the internal status API and receives `source: kanboard`.
 - command POST returns a stable command id and does not duplicate when repeated.
 - Grafana `Aurecly Overview` shows `5` candidates after Alloy has scraped the orchestrator metrics.
+
+For a full scripted check, run:
+
+```sh
+scripts/bootstrap-demo.sh
+```
 
 ## Troubleshooting
 
@@ -494,14 +520,18 @@ When macOS asks for `Sudo password:`, type your macOS user password. The termina
 Run seed again:
 
 ```sh
-docker compose exec recruiter-orchestrator python -m recruiter.seed
+docker compose exec recruiter-orchestrator python -m recruiter.seed --mode bootstrap
 ```
 
 The seed command adds `ilya` to the demo project and assigns the candidate tasks.
 
 ### Kanboard Shows Default Columns
 
-Run seed again. It removes empty default Kanboard columns and reorders the recruiting pipeline.
+Run bootstrap seed again. It removes empty default Kanboard columns and reorders the recruiting pipeline:
+
+```sh
+docker compose exec recruiter-orchestrator python -m recruiter.seed --mode bootstrap
+```
 
 ### Mail Is Not Visible
 

@@ -16,6 +16,8 @@ class DashboardStateClientTest(unittest.TestCase):
                     "column": "Screening sent",
                     "assignee": "ilya",
                     "last_modified": "2026-05-03T00:00:00Z",
+                    "cv_screen": {"score": 95, "decision": "advance"},
+                    "last_email": {"subject": "Screening"},
                 }
             ],
         }
@@ -28,6 +30,8 @@ class DashboardStateClientTest(unittest.TestCase):
         self.assertEqual(state["candidates"][0]["name"], "Nikita Sokolov")
         self.assertEqual(state["candidates"][0]["state"], "Screening sent")
         self.assertEqual(state["candidates"][0]["task_id"], 11)
+        self.assertEqual(state["candidates"][0]["cv_screen"]["score"], 95)
+        self.assertEqual(state["candidates"][0]["last_email"]["subject"], "Screening")
 
 
 if __name__ == "__main__":

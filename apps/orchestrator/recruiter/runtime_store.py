@@ -143,6 +143,9 @@ class RuntimeStore:
 
     def _read_json_file(self, filename: str) -> Optional[Dict[str, Any]]:
         path = self.state_dir / filename
+        backup = path.with_name(f"{path.name}.migrated.bak")
+        if backup.exists():
+            return None
         if not path.exists():
             return None
         return json.loads(path.read_text(encoding="utf-8"))
@@ -241,3 +244,19 @@ class RuntimeStore:
                 item.get("delivered_at"),
             ),
         )
+
+    def clear_demo_runtime(self) -> None:
+        with self.transaction() as conn:
+            conn.execute("delete from commands")
+            conn.execute("delete from email_outbox")
+            conn.execute("delete from notification_history")
+            conn.execute("delete from runtime_state where key = 'pipeline_state'")
+
+    def table_counts(self) -> Dict[str, int]:
+        with self.connect() as conn:
+            return {
+                "runtime_state": self._table_count(conn, "runtime_state"),
+                "commands": self._table_count(conn, "commands"),
+                "email_outbox": self._table_count(conn, "email_outbox"),
+                "notification_history": self._table_count(conn, "notification_history"),
+            }

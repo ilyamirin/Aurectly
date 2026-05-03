@@ -115,6 +115,92 @@ class RuntimeStoreTest(unittest.TestCase):
             self.assertTrue((root / "commands.json.migrated.bak").exists())
             self.assertTrue((root / "email_outbox.json.migrated.bak").exists())
 
+    def test_legacy_json_is_not_reimported_after_backup_exists(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "commands.json").write_text(
+                json.dumps(
+                    {
+                        "commands": [
+                            {
+                                "id": "cmd_1",
+                                "idempotency_key": "key-1",
+                                "type": "screening/send",
+                                "task_id": 11,
+                                "target_state": "Screening sent",
+                                "content_hash": "abc",
+                                "payload": {"query": "Nikita"},
+                                "source": "api",
+                                "status": "queued",
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            store = RuntimeStore(tmpdir)
+            store.clear_demo_runtime()
+            RuntimeStore(tmpdir)
+
+            self.assertEqual(RuntimeStore(tmpdir).table_counts()["commands"], 0)
+
+    def test_clear_demo_runtime_removes_operational_tables_and_pipeline_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "pipeline_state.json").write_text(
+                json.dumps({"candidates": [{"name": "Nikita"}], "notified_event_ids": ["event-1"]}),
+                encoding="utf-8",
+            )
+            (root / "commands.json").write_text(
+                json.dumps(
+                    {
+                        "commands": [
+                            {
+                                "id": "cmd_1",
+                                "idempotency_key": "key-1",
+                                "type": "screening/send",
+                                "task_id": 11,
+                                "target_state": "Screening sent",
+                                "content_hash": "abc",
+                                "payload": {"query": "Nikita"},
+                                "source": "api",
+                                "status": "queued",
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (root / "email_outbox.json").write_text(
+                json.dumps(
+                    {
+                        "items": [
+                            {
+                                "id": "email_000001",
+                                "idempotency_key": "email-key-1",
+                                "type": "screening",
+                                "task_id": 11,
+                                "candidate": "Nikita",
+                                "to": "nikita@example.test",
+                                "subject": "Subject",
+                                "body": "Body",
+                                "state": "queued",
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            store = RuntimeStore(tmpdir)
+
+            store.clear_demo_runtime()
+
+            self.assertEqual(
+                store.table_counts(),
+                {"runtime_state": 0, "commands": 0, "email_outbox": 0, "notification_history": 0},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

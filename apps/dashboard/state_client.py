@@ -24,6 +24,11 @@ def adapt_status_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "kanboard_title": item.get("title") or "",
                 "kanboard_last_modified": item.get("last_modified") or "",
                 "kanboard_assignee": item.get("assignee") or "",
+                "cv_text": item.get("cv_text") or "",
+                "cv_screen": item.get("cv_screen") or {},
+                "screening_questions": list(item.get("screening_questions") or []),
+                "last_email": item.get("last_email") or {},
+                "kanboard_comment": item.get("kanboard_comment") or "",
             }
         )
     project = payload.get("project") or {}
