@@ -64,8 +64,7 @@ prometheus.remote_write "mimir" {
 
 prometheus.scrape "aurecly_services" {
   targets = [
-    {"__address__" = "recruiter-orchestrator:9100", "job" = "recruiter-orchestrator"},
-    {"__address__" = "test-runner-go:9101", "job" = "test-runner-go"},
+    {"__address__" = "nullclaw:9100", "job" = "nullclaw-recruiter"},
   ]
   scrape_interval = "10s"
   forward_to      = [prometheus.remote_write.mimir.receiver]

@@ -1,9 +1,4 @@
 {
-  "models": {
-    "providers": {
-      "openrouter": {}
-    }
-  },
   "agents": {
     "defaults": {
       "model": {
@@ -11,31 +6,63 @@
       }
     }
   },
+  "autonomy": {
+    "level": "full",
+    "allowed_commands": [
+      "aurecly-recruiter",
+      "aurecly-recruiter *",
+      "cat *",
+      "cat",
+      "date",
+      "date *",
+      "echo *",
+      "echo",
+      "grep *",
+      "grep",
+      "head *",
+      "head",
+      "ls *",
+      "ls",
+      "pwd",
+      "tail *",
+      "tail",
+      "which *",
+      "which"
+    ],
+    "allow_raw_url_chars": true,
+    "block_high_risk_commands": false,
+    "max_actions_per_hour": 20,
+    "require_approval_for_medium_risk": false,
+    "workspace_only": true
+  },
   "channels": {
-    "cli": true
+    "cli": true,
+    "telegram": {
+      "accounts": {}
+    }
   },
   "gateway": {
+    "allow_public_bind": true,
     "host": "::",
     "port": 3000,
-    "allow_public_bind": true,
     "require_pairing": false
   },
-  "autonomy": {
-    "level": "supervised",
-    "workspace_only": true,
-    "max_actions_per_hour": 20
-  },
   "memory": {
-    "profile": "markdown_only",
+    "auto_save": true,
     "backend": "markdown",
-    "auto_save": true
+    "profile": "markdown_only"
+  },
+  "models": {
+    "providers": {
+      "openrouter": {}
+    }
   },
   "security": {
-    "sandbox": {
-      "backend": "auto"
-    },
     "audit": {
       "enabled": true
+    },
+    "sandbox": {
+      "backend": "auto"
     }
   }
 }

@@ -172,11 +172,13 @@ class MailpitClient:
         self.smtp_port = smtp_port
         self.from_address = from_address
 
-    def send(self, to_address: str, subject: str, body: str) -> None:
+    def send(self, to_address: str, subject: str, body: str, headers: Optional[Dict[str, str]] = None, from_address: Optional[str] = None) -> None:
         message = EmailMessage()
-        message["From"] = self.from_address
+        message["From"] = from_address or self.from_address
         message["To"] = to_address
         message["Subject"] = subject
+        for key, value in (headers or {}).items():
+            message[key] = value
         message.set_content(body)
         with span("mailpit.smtp.send", to=to_address, subject=subject):
             with smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=10) as smtp:
@@ -188,6 +190,11 @@ class MailpitClient:
         response.raise_for_status()
         payload = response.json()
         return list(payload.get("messages", []))
+
+    def get_message(self, message_id: str) -> Dict[str, Any]:
+        response = requests.get(f"{self.api_url}/api/v1/message/{message_id}", timeout=10)
+        response.raise_for_status()
+        return dict(response.json())
 
 
 class TelegramNotifier:

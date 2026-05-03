@@ -180,7 +180,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "aurecly_pipeline_run_duration_seconds",
+          "expr": "aurecly_recruiter_tick_duration_seconds",
           "refId": "A"
         }
       ],
@@ -225,7 +225,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum(increase(aurecly_orchestrator_errors_total[15m]))",
+          "expr": "sum(increase(aurecly_recruiter_errors_total[15m])) or vector(0)",
           "refId": "A"
         }
       ],
@@ -270,11 +270,11 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "aurecly_nullclaw_healthy",
+          "expr": "up{job=\"nullclaw-recruiter\"}",
           "refId": "A"
         }
       ],
-      "title": "Nullclaw Healthy",
+      "title": "Recruiter Metrics Up",
       "type": "stat"
     },
     {
@@ -409,7 +409,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (decision) (increase(aurecly_cv_screen_total[1h]))",
+          "expr": "sum by (decision) (increase(aurecly_cv_screen_total[1h])) or vector(0)",
           "legendFormat": "{{decision}}",
           "refId": "A"
         }
@@ -461,13 +461,14 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (type,status) (increase(aurecly_mail_sent_total[1h]))",
+          "expr": "sum by (type,status) (increase(aurecly_mail_sent_total[1h])) or vector(0)",
           "legendFormat": "{{type}} {{status}}",
           "refId": "A"
         }
       ],
-      "title": "Outbound Email",
-      "type": "timeseries"
+      "title": "Email Sent",
+      "type": "timeseries",
+      "description": "In-memory event counter for emails sent during the selected time window."
     },
     {
       "datasource": {
@@ -513,7 +514,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (status) (increase(aurecly_test_runner_evaluations_total[1h]))",
+          "expr": "sum by (status) (increase(aurecly_homework_evaluations_total[1h])) or vector(0)",
           "legendFormat": "{{status}}",
           "refId": "A"
         }
@@ -676,7 +677,7 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
+        "w": 8,
         "x": 0,
         "y": 37
       },
@@ -701,12 +702,13 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "aurecly_command_queue_depth{status=\"queued\"}",
+          "expr": "sum(aurecly_mail_processed_messages)",
           "refId": "A"
         }
       ],
-      "title": "Queued Commands",
-      "type": "stat"
+      "title": "Processed Mail",
+      "type": "stat",
+      "description": "Durable processed mail count from SQLite runtime state. Survives nullclaw restarts."
     },
     {
       "datasource": {
@@ -715,30 +717,36 @@
       },
       "fieldConfig": {
         "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false
+          },
           "unit": "short"
         },
         "overrides": []
       },
       "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 4,
+        "h": 8,
+        "w": 8,
+        "x": 8,
         "y": 37
       },
       "id": 17,
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
         },
-        "textMode": "auto"
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
       },
       "targets": [
         {
@@ -746,12 +754,13 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "aurecly_command_queue_depth{status=\"failed\"}",
+          "expr": "sum by (stage,decision) (increase(aurecly_policy_decisions_total[1h])) or vector(0)",
+          "legendFormat": "{{stage}} {{decision}}",
           "refId": "A"
         }
       ],
-      "title": "Failed Commands",
-      "type": "stat"
+      "title": "Policy Decisions",
+      "type": "timeseries"
     },
     {
       "datasource": {
@@ -760,72 +769,27 @@
       },
       "fieldConfig": {
         "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false
+          },
           "unit": "short"
         },
         "overrides": []
       },
       "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 8,
+        "h": 8,
+        "w": 8,
+        "x": 16,
         "y": 37
       },
       "id": 18,
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "Mimir"
-          },
-          "expr": "aurecly_email_outbox_total{state=\"queued\"}",
-          "refId": "A"
-        }
-      ],
-      "title": "Queued Emails",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "Mimir"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 15,
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "pointSize": 5,
-            "showPoints": "never",
-            "spanNulls": false
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 41
-      },
-      "id": 19,
-      "options": {
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
@@ -842,116 +806,12 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (type,status) (increase(aurecly_commands_total[1h]))",
-          "legendFormat": "{{type}} {{status}}",
+          "expr": "sum by (stage,decision) (increase(aurecly_policy_decisions_total[5m])) or vector(0)",
+          "legendFormat": "{{stage}} {{decision}}",
           "refId": "A"
         }
       ],
-      "title": "Command Results",
-      "type": "timeseries"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "Mimir"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 15,
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "pointSize": 5,
-            "showPoints": "never",
-            "spanNulls": false
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 41
-      },
-      "id": 20,
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "Mimir"
-          },
-          "expr": "sum by (endpoint,status) (increase(aurecly_command_api_requests_total[5m]))",
-          "legendFormat": "{{endpoint}} {{status}}",
-          "refId": "A"
-        }
-      ],
-      "title": "Command API Requests",
-      "type": "timeseries"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "Mimir"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 15,
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "pointSize": 5,
-            "showPoints": "never",
-            "spanNulls": false
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 49
-      },
-      "id": 21,
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "Mimir"
-          },
-          "expr": "aurecly_email_outbox_total or sum by (type,status) (increase(aurecly_email_delivery_total[1h]))",
-          "legendFormat": "{{state}}{{type}} {{status}}",
-          "refId": "A"
-        }
-      ],
-      "title": "Email Outbox and Delivery",
+      "title": "Policy Decisions 5m",
       "type": "timeseries"
     },
     {
@@ -962,10 +822,10 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 49
+        "x": 0,
+        "y": 45
       },
-      "id": 22,
+      "id": 19,
       "options": {
         "dedupStrategy": "none",
         "enableLogDetails": true,
@@ -982,11 +842,11 @@
             "type": "loki",
             "uid": "Loki"
           },
-          "expr": "{compose_project=\"aurecly\", compose_service=\"recruiter-orchestrator\"} | json | event =~ \"command_failed|command_skipped|email_delivery_failed\"",
+          "expr": "{compose_project=\"aurecly\", compose_service=\"nullclaw\"} | json | event =~ \"recruiter_tick_failed|email_suppressed|homework_evaluated\"",
           "refId": "A"
         }
       ],
-      "title": "Failed Commands and Delivery Logs",
+      "title": "Runtime Event Logs",
       "type": "logs"
     }
   ],
@@ -1033,6 +893,6 @@
   "timezone": "browser",
   "title": "Aurecly Overview",
   "uid": "aurecly-overview",
-  "version": 3,
+  "version": 5,
   "weekStart": ""
 }

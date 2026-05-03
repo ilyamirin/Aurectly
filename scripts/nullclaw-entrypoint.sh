@@ -24,6 +24,7 @@ nullclaw_model="${NULLCLAW_MODEL:-openrouter/qwen/qwen3.6-plus}"
 gateway_port="${NULLCLAW_GATEWAY_PORT:-3000}"
 
 mkdir -p "$nullclaw_home" "$nullclaw_workspace"
+export HOME="$nullclaw_home"
 
 model_json="$(json_escape "$nullclaw_model")"
 bot_token_json="$(json_escape "$TELEGRAM_BOT_TOKEN")"
@@ -31,7 +32,9 @@ owner_chat_id_json="$(json_escape "$TELEGRAM_OWNER_CHAT_ID")"
 gateway_port_json="$(json_escape "$gateway_port")"
 
 umask 077
-cat > "$nullclaw_home/config.json" <<EOF
+runtime_config_path="$nullclaw_home/config.json"
+
+cat > "$runtime_config_path" <<EOF
 {
   "agents": {
     "defaults": {
@@ -43,13 +46,25 @@ cat > "$nullclaw_home/config.json" <<EOF
   "autonomy": {
     "level": "full",
     "allowed_commands": [
-      "aurecly-orchestrator-api *",
+      "aurecly-recruiter",
+      "aurecly-recruiter *",
+      "cat *",
       "cat",
+      "date",
+      "date *",
+      "echo *",
       "echo",
+      "grep *",
+      "grep",
+      "head *",
       "head",
+      "ls *",
       "ls",
       "pwd",
-      "tail"
+      "tail *",
+      "tail",
+      "which *",
+      "which"
     ],
     "allow_raw_url_chars": true,
     "block_high_risk_commands": false,
@@ -103,5 +118,18 @@ EOF
 if [ "$#" -eq 0 ]; then
   set -- gateway --host :: --port "$gateway_port"
 fi
+
+daemon_pid=""
+if [ "${AURECLY_RECRUITER_DAEMON:-0}" = "1" ]; then
+  python3 -m recruiter_bot.daemon &
+  daemon_pid="$!"
+fi
+
+cleanup() {
+  if [ -n "$daemon_pid" ]; then
+    kill "$daemon_pid" 2>/dev/null || true
+  fi
+}
+trap cleanup INT TERM EXIT
 
 exec nullclaw "$@"

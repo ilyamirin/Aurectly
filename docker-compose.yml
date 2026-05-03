@@ -106,11 +106,11 @@ services:
 
   nullclaw:
     build:
-      context: /Users/ilyagmirin/PycharmProjects/coding-agents-comparison/.agents/nullclaw
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: docker/nullclaw.Dockerfile
       args:
-        VERSION: "362e93f"
-    image: ${NULLCLAW_IMAGE:-aurecly/nullclaw:362e93f}
+        NULLCLAW_BASE_IMAGE: ${NULLCLAW_IMAGE:-aurecly/nullclaw:362e93f}
+    image: ${AURECLY_NULLCLAW_IMAGE:-aurecly/nullclaw-recruiter:local}
     env_file:
       - path: .env
         required: false
@@ -119,91 +119,34 @@ services:
       NULLCLAW_WORKSPACE: /nullclaw-data/workspace
       NULLCLAW_GATEWAY_PORT: 3000
       NULLCLAW_MODEL: ${NULLCLAW_MODEL:-openrouter/qwen/qwen3.6-plus}
-      KANBOARD_STATUS_URL: http://recruiter-orchestrator:9102
-    entrypoint: ["/usr/local/bin/aurecly-nullclaw-entrypoint.sh"]
-    command: ["gateway", "--host", "::", "--port", "3000"]
-    volumes:
-      - ./nullclaw-data:/nullclaw-data
-      - ./scripts/nullclaw-entrypoint.sh:/usr/local/bin/aurecly-nullclaw-entrypoint.sh:ro
-      - ./scripts/nullclaw-orchestrator-api.sh:/usr/local/bin/aurecly-orchestrator-api:ro
-    restart: unless-stopped
-    networks:
-      - internal
-
-  recruiter-orchestrator:
-    build:
-      context: .
-      dockerfile: docker/orchestrator.Dockerfile
-    env_file:
-      - path: .env
-        required: false
-    environment:
       KANBOARD_URL: http://kanboard/jsonrpc.php
       KANBOARD_API_TOKEN: local-development-token
       MAILPIT_API_URL: http://mailpit:8025
       MAILPIT_SMTP_HOST: mailpit
       MAILPIT_SMTP_PORT: 1025
-      NULLCLAW_URL: http://nullclaw:3000
       RADICALE_URL: http://radicale:5232
       RADICALE_USERNAME: team
       RADICALE_PASSWORD: local-calendar-password
       STATE_DIR: /app/state
-      SUBMISSIONS_DIR: /app/submissions
-      ORCHESTRATOR_METRICS_PORT: 9100
-      ORCHESTRATOR_STATUS_PORT: 9102
+      ASSIGNMENTS_DIR: /app/assignments
+      AURECLY_RECRUITER_DAEMON: ${AURECLY_RECRUITER_DAEMON:-1}
+      AURECLY_RECRUITER_METRICS_PORT: 9100
+      AURECLY_RECRUITER_INTERVAL_SECONDS: ${AURECLY_RECRUITER_INTERVAL_SECONDS:-30}
       EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-off}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+    entrypoint: ["/usr/local/bin/aurecly-nullclaw-entrypoint.sh"]
+    command: ["gateway", "--host", "::", "--port", "3000"]
     volumes:
+      - ./nullclaw-data:/nullclaw-data
       - ./state:/app/state
       - ./submissions:/app/submissions
       - ./seed_data:/app/seed_data:ro
       - ./assignments:/app/assignments:ro
+      - ./scripts/nullclaw-entrypoint.sh:/usr/local/bin/aurecly-nullclaw-entrypoint.sh:ro
     depends_on:
       - kanboard
       - mailpit
-      - nullclaw
       - radicale
-    restart: unless-stopped
-    networks:
-      - internal
-
-  streamlit-dashboard:
-    build:
-      context: .
-      dockerfile: docker/dashboard.Dockerfile
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      KANBOARD_URL: http://kanboard/jsonrpc.php
-      KANBOARD_API_TOKEN: local-development-token
-      MAILPIT_API_URL: http://mailpit:8025
-      ORCHESTRATOR_STATUS_API_URL: http://recruiter-orchestrator:9102
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.dashboard.rule=Host(`${DASHBOARD_HOST:-dashboard.aurecly.localhost}`)
-      - traefik.http.routers.dashboard.entrypoints=websecure
-      - traefik.http.routers.dashboard.tls=true
-      - traefik.http.routers.dashboard.middlewares=authelia@docker
-      - traefik.http.services.dashboard.loadbalancer.server.port=8501
-    depends_on:
-      - recruiter-orchestrator
-    restart: unless-stopped
-    networks:
-      - edge
-      - internal
-
-  test-runner-go:
-    build:
-      context: .
-      dockerfile: docker/test-runner-go.Dockerfile
-    command: ["python3", "-m", "test_runner.worker"]
-    environment:
-      SUBMISSIONS_DIR: /app/submissions
-      TEST_RUNNER_METRICS_PORT: 9101
-    volumes:
-      - ./submissions:/app/submissions
-      - ./assignments:/app/assignments:ro
     restart: unless-stopped
     networks:
       - internal

@@ -28,7 +28,7 @@ session:
   cookies:
     - domain: aurecly.localhost
       authelia_url: https://auth.aurecly.localhost:8443
-      default_redirection_url: https://dashboard.aurecly.localhost:8443
+      default_redirection_url: https://kanboard.aurecly.localhost:8443
 
 storage:
   local:

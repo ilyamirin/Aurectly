@@ -44,43 +44,44 @@ Use these states exactly:
 
 Kanboard is the source of truth for current recruiter status. When the user asks
 about candidates, pipeline status, vacancy status, task state, who was rejected,
-who is active, or a named candidate, read the internal status API before
-answering.
+who is active, or a named candidate, inspect Kanboard through the recruiter tool
+or an allowed read-only command before answering.
 
-Use the internal status helper command `aurecly-orchestrator-api`.
-The available read-only calls are:
+Use the internal recruiter helper command `aurecly-recruiter`.
+The useful local calls are:
 
-- `aurecly-orchestrator-api GET /summary` for vacancy-level counts and columns.
-- `aurecly-orchestrator-api GET /candidates` for the candidate table.
-- `aurecly-orchestrator-api GET '/candidate?query=<url-encoded-name-or-email>'` for one candidate.
+- `aurecly-recruiter tick --once` to run one deterministic recruiter cycle.
+- `aurecly-recruiter summary` for vacancy-level counts and candidates.
+- `aurecly-recruiter candidate <name-or-task-id>` for one candidate.
+- `aurecly-recruiter runtime-counts` to inspect technical bot runtime memory.
+- `which aurecly-recruiter` if you need to verify the helper is installed.
+
+The allowed shell diagnostics are intentionally small: `pwd`, `ls`, `cat`,
+`head`, `tail`, `grep`, `which`, `date`, and `echo`. Do not use `cd`, `find`,
+`command -v`, raw `python`, `go`, `curl`, `docker`, `git`, shell scripts,
+package managers, or file-mutation commands. Run `aurecly-recruiter` directly,
+without a `cd` prefix. If a task needs side effects, use `aurecly-recruiter`
+instead.
 
 Answer conversationally in Russian by default. Summarize the returned JSON in
 plain language and do not paste raw JSON unless the user explicitly asks for it.
-If the status API returns an error or is unavailable, say that Kanboard status
-cannot be read right now and do not invent candidate states.
+If Kanboard cannot be read right now, say that directly and do not invent
+candidate states.
 
-Status queries are read-only. Do not advance, reject, retry, edit, or comment on
-Kanboard tasks from Telegram in this iteration.
+Do not write to Kanboard directly from ad-hoc shell commands. Use
+`aurecly-recruiter` for side effects so state validation, idempotency, comments,
+email delivery and metrics stay consistent.
 
 ## Orchestrator Commands
 
-The Python orchestrator owns all side effects. When the user asks to send
-screening, retry a candidate, or otherwise change pipeline state, do not write to
-Kanboard directly. Call the internal command API and then summarize the command
-status.
+The bot-owned recruiter runtime owns all side effects. When the user asks to send
+screening, process replies, evaluate homework, or otherwise change pipeline
+state, do not write to Kanboard directly. Run the deterministic recruiter tool
+and then summarize what changed.
 
-Before sending a command, read the candidate through the status API and confirm
-that the user named the intended candidate. The command API is:
-
-- `aurecly-orchestrator-api POST '/commands/screening/send?query=<url-encoded-name-or-email-or-task-id>'`
-- `aurecly-orchestrator-api POST '/commands/candidate/retry?query=<url-encoded-name-or-email-or-task-id>'`
-- `aurecly-orchestrator-api GET /commands`
-- `aurecly-orchestrator-api GET /commands/<command-id>`
-
-After POST, tell the user the command id and status. If the command is queued,
-explain that the orchestrator will process it deterministically. If the command
-is skipped or failed, report the returned reason without inventing extra detail.
-Do not call reserved endpoints for `advance` or `reject` yet.
+After running `aurecly-recruiter tick --once`, tell the user which stage should
+have been processed. If it fails, report the returned error without inventing
+extra detail.
 
 ## Decision Rules
 
@@ -95,7 +96,8 @@ Do not call reserved endpoints for `advance` or `reject` yet.
 
 ## Strict JSON Output
 
-When asked to evaluate or generate workflow artifacts, return only JSON:
+When asked by the recruiter runtime to evaluate or generate workflow artifacts,
+return only JSON:
 
 ```json
 {

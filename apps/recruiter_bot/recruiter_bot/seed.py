@@ -11,17 +11,18 @@ from .clients import KanboardClient, KanboardError
 from .heuristics import CandidateProfile, VacancyProfile
 from .pipeline import CandidateState
 from .runtime_store import RuntimeStore
-from .state import StateStore
 
 PIPELINE_COLUMNS = [item.value for item in CandidateState]
 PROCESS_COMMENT_MARKERS = (
     "## Bot CV screen",
     "## Screening questions",
     "## Email delivered",
-    "## Screening answer",
-    "## Screening score",
-    "## Test assignment",
-    "## Test result",
+    "## Candidate screening answers",
+    "## Bot screening evaluation",
+    "## Coding assignment sent",
+    "## Homework submission received",
+    "## Homework test result",
+    "## Final interview decision",
     "## Interview scheduled",
 )
 
@@ -29,25 +30,6 @@ PROCESS_COMMENT_MARKERS = (
 def load_candidates(path: str = "/app/seed_data/candidates.json") -> list[CandidateProfile]:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     return [CandidateProfile(name=item["name"], email=item["email"], cv_text=item["cv_text"]) for item in data["candidates"]]
-
-
-def seed_local_state(state_dir: str, candidates: list[CandidateProfile], mode: str = "bootstrap") -> bool:
-    store = StateStore(state_dir)
-    if mode == "bootstrap" and store.load().get("candidates"):
-        return False
-    vacancy = VacancyProfile.default_hft_go()
-    store.save(
-        {
-            "vacancy": {"title": vacancy.title, "stack": vacancy.stack},
-            "columns": PIPELINE_COLUMNS,
-            "candidates": [
-                {"name": c.name, "email": c.email, "cv_text": c.cv_text, "state": CandidateState.CV_RECEIVED.value}
-                for c in candidates
-            ],
-            "events": [{"type": "seed", "message": f"Seeded {len(candidates)} candidates"}],
-        }
-    )
-    return True
 
 
 def candidate_task_description(candidate: CandidateProfile) -> str:
@@ -177,7 +159,6 @@ def main() -> None:
     state_dir = os.environ.get("STATE_DIR", "/app/state")
     if args.mode == "reset-demo":
         RuntimeStore(state_dir).clear_demo_runtime()
-    local_seeded = seed_local_state(state_dir, candidates, args.mode)
     if os.environ.get("KANBOARD_URL") and os.environ.get("KANBOARD_API_TOKEN"):
         try:
             client = KanboardClient(os.environ["KANBOARD_URL"], os.environ["KANBOARD_API_TOKEN"])
@@ -201,7 +182,7 @@ def main() -> None:
             print("cleared mailpit messages")
         except Exception as exc:
             print(f"mailpit cleanup skipped: {exc}")
-    print(f"{args.mode} local state for {len(candidates)} candidates: {'created' if local_seeded else 'preserved'}")
+    print(f"{args.mode} complete for {len(candidates)} candidates")
 
 
 if __name__ == "__main__":

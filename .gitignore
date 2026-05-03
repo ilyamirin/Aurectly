@@ -16,6 +16,8 @@ state/
 submissions/
 nullclaw-data/runtime/
 nullclaw-data/state/
+nullclaw-data/.cache/
+nullclaw-data/.config/
 nullclaw-data/daemon_state.json
 nullclaw-data/workspace/.nullclaw/
 nullclaw-data/workspace/memory/
