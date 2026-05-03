@@ -22,11 +22,13 @@ nullclaw-data/daemon_state.json
 nullclaw-data/workspace/.nullclaw/
 nullclaw-data/workspace/memory/
 nullclaw-data/workspace/*.md
+nullclaw-data/workspace/artifact.json
 
 # Python
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.playwright-cli/
 .ruff_cache/
 .mypy_cache/
 .venv/
