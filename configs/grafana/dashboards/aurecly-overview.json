@@ -45,7 +45,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "aurecly_candidates_total",
+          "expr": "aurecly_candidates_total{job=\"nullclaw-recruiter\"}",
           "refId": "A"
         }
       ],
@@ -90,7 +90,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "aurecly_candidates_active",
+          "expr": "aurecly_candidates_active{job=\"nullclaw-recruiter\"}",
           "refId": "A"
         }
       ],
@@ -135,7 +135,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "aurecly_candidates_rejected",
+          "expr": "aurecly_candidates_rejected{job=\"nullclaw-recruiter\"}",
           "refId": "A"
         }
       ],
@@ -180,7 +180,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "aurecly_recruiter_tick_duration_seconds",
+          "expr": "aurecly_recruiter_tick_duration_seconds{job=\"nullclaw-recruiter\"}",
           "refId": "A"
         }
       ],
@@ -225,7 +225,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum(increase(aurecly_recruiter_errors_total[15m])) or vector(0)",
+          "expr": "sum(increase(aurecly_recruiter_errors_total{job=\"nullclaw-recruiter\"}[15m])) or vector(0)",
           "refId": "A"
         }
       ],
@@ -321,7 +321,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "aurecly_candidate_state",
+          "expr": "aurecly_candidate_state{job=\"nullclaw-recruiter\"}",
           "legendFormat": "{{state}}",
           "refId": "A"
         }
@@ -356,7 +356,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "aurecly_candidate_cv_score",
+          "expr": "aurecly_candidate_cv_score{job=\"nullclaw-recruiter\"}",
           "format": "table",
           "instant": true,
           "refId": "A"
@@ -409,7 +409,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (decision) (increase(aurecly_cv_screen_total[1h])) or vector(0)",
+          "expr": "sum by (decision) (increase(aurecly_cv_screen_total{job=\"nullclaw-recruiter\"}[1h])) or vector(0)",
           "legendFormat": "{{decision}}",
           "refId": "A"
         }
@@ -461,7 +461,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (type,status) (increase(aurecly_mail_sent_total[1h])) or vector(0)",
+          "expr": "sum by (type,status) (increase(aurecly_mail_sent_total{job=\"nullclaw-recruiter\"}[1h])) or vector(0)",
           "legendFormat": "{{type}} {{status}}",
           "refId": "A"
         }
@@ -514,7 +514,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (status) (increase(aurecly_homework_evaluations_total[1h])) or vector(0)",
+          "expr": "sum by (status) (increase(aurecly_homework_evaluations_total{job=\"nullclaw-recruiter\"}[1h])) or vector(0)",
           "legendFormat": "{{status}}",
           "refId": "A"
         }
@@ -549,7 +549,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "aurecly_kanboard_api_latency_seconds",
+          "expr": "aurecly_kanboard_api_latency_seconds{job=\"nullclaw-recruiter\"}",
           "format": "table",
           "instant": true,
           "refId": "A"
@@ -585,7 +585,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (method,status) (increase(aurecly_kanboard_api_calls_total[1h]))",
+          "expr": "sum by (method,status) (increase(aurecly_kanboard_api_calls_total{job=\"nullclaw-recruiter\"}[1h]))",
           "format": "table",
           "instant": true,
           "refId": "A"
@@ -702,7 +702,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum(aurecly_mail_processed_messages)",
+          "expr": "sum(aurecly_mail_processed_messages{job=\"nullclaw-recruiter\"})",
           "refId": "A"
         }
       ],
@@ -754,7 +754,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (stage,decision) (increase(aurecly_policy_decisions_total[1h])) or vector(0)",
+          "expr": "sum by (stage,decision) (increase(aurecly_policy_decisions_total{job=\"nullclaw-recruiter\"}[1h])) or vector(0)",
           "legendFormat": "{{stage}} {{decision}}",
           "refId": "A"
         }
@@ -806,7 +806,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (stage,decision) (increase(aurecly_policy_decisions_total[5m])) or vector(0)",
+          "expr": "sum by (stage,decision) (increase(aurecly_policy_decisions_total{job=\"nullclaw-recruiter\"}[5m])) or vector(0)",
           "legendFormat": "{{stage}} {{decision}}",
           "refId": "A"
         }

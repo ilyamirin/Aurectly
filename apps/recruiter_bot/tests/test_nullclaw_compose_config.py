@@ -76,8 +76,17 @@ class NullclawComposeConfigTest(unittest.TestCase):
         panels = {panel.get("title"): panel for panel in dashboard.get("panels", [])}
         expressions = [target.get("expr", "") for target in panels["Processed Mail"].get("targets", [])]
 
-        self.assertEqual(expressions, ["sum(aurecly_mail_processed_messages)"])
+        self.assertEqual(expressions, ['sum(aurecly_mail_processed_messages{job="nullclaw-recruiter"})'])
         self.assertNotIn("aurecly_mail_messages_processed_total", json.dumps(panels["Processed Mail"]))
+
+    def test_grafana_prometheus_queries_ignore_legacy_orchestrator_series(self) -> None:
+        dashboard = json.loads(Path("configs/grafana/dashboards/aurecly-overview.json").read_text(encoding="utf-8"))
+
+        for panel in dashboard.get("panels", []):
+            for target in panel.get("targets", []):
+                expression = target.get("expr", "")
+                if "aurecly_" in expression:
+                    self.assertIn('job="nullclaw-recruiter"', expression, panel.get("title"))
 
     def test_nullclaw_command_allowlist_is_persistent_and_narrow(self) -> None:
         entrypoint = Path("scripts/nullclaw-entrypoint.sh").read_text(encoding="utf-8")
