@@ -167,6 +167,7 @@ services:
       - ./data/grafana:/var/lib/grafana
     labels:
       - traefik.enable=true
+      - traefik.docker.network=aurecly_edge
       - traefik.http.routers.grafana.rule=Host(`${GRAFANA_HOST:-grafana.aurecly.localhost}`)
       - traefik.http.routers.grafana.entrypoints=websecure
       - traefik.http.routers.grafana.tls=true
