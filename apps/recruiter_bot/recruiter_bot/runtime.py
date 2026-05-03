@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import hashlib
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
@@ -36,6 +37,13 @@ def extract_candidate_profile(task: Dict[str, Any]) -> CandidateProfile:
     email_match = re.search(r"Email:\s*([^\s<]+@[^\s>]+)", description)
     email = email_match.group(1).strip() if email_match else f"{name.lower().replace(' ', '.')}@example.test"
     return CandidateProfile(name=name, email=email, cv_text=description)
+
+
+def task_intake_run_id(task: Dict[str, Any]) -> str:
+    description = str(task.get("description") or "")
+    description_hash = hashlib.sha256(description.encode("utf-8")).hexdigest()[:12]
+    moved_at = str(task.get("date_moved") or task.get("date_modification") or task.get("date_creation") or "unknown")
+    return f"{moved_at}:{description_hash}"
 
 
 def task_column(task: Dict[str, Any], columns_by_id: Dict[int, str]) -> str:
@@ -151,8 +159,16 @@ class RecruiterRuntime:
                 return int(comment.get("id") or 0)
         return int(self.kanboard.create_comment(task_id, content))
 
-    def send_mail(self, task_id: int, email_type: str, to_address: str, subject: str, body: str) -> bool:
-        key = f"email:{email_type}:{task_id}:{subject}"
+    def send_mail(
+        self,
+        task_id: int,
+        email_type: str,
+        to_address: str,
+        subject: str,
+        body: str,
+        idempotency_key: Optional[str] = None,
+    ) -> bool:
+        key = idempotency_key or f"email:{email_type}:{task_id}:{subject}"
         if not self.store.claim_key(key):
             return False
         if self.email_delivery_mode != "mailpit":
@@ -244,29 +260,35 @@ class RecruiterRuntime:
 
     def handle_cv_candidate(self, project_id: int, task: Dict[str, Any], column_ids: Dict[str, int]) -> None:
         task_id = int(task["id"])
-        if self.store.has_key(f"cv_screen:{task_id}"):
-            return
         full_task = self.kanboard.get_task(task_id)
-        candidate = extract_candidate_profile({**task, **full_task})
+        versioned_task = {**task, **full_task}
+        run_id = task_intake_run_id(versioned_task)
+        cv_key = f"cv_screen:{task_id}:{run_id}"
+        if self.store.has_key(cv_key):
+            return
+        candidate = extract_candidate_profile(versioned_task)
         result = screen_cv(candidate, self.vacancy)
         metrics.inc("aurecly_cv_screen_total", labels={"decision": result.decision})
         metrics.set("aurecly_candidate_cv_score", result.score, labels={"candidate": candidate.name, "decision": result.decision})
         if result.decision == "reject":
             subject, body = rejection_email(candidate, self.vacancy, result.rejection_reason)
-            self.add_comment_once(task_id, "## Bot CV screen", cv_screen_comment(candidate, result))
-            self.send_mail(task_id, "cv_rejection", candidate.email, subject, body)
+            comment = cv_screen_comment(candidate, result).replace("## Bot CV screen\n\n", f"## Bot CV screen\n\nRun: {run_id}\n\n", 1)
+            self.add_comment_once(task_id, f"## Bot CV screen\n\nRun: {run_id}", comment)
+            self.send_mail(task_id, "cv_rejection", candidate.email, subject, body, f"email:cv_rejection:{task_id}:{run_id}:{subject}")
             self.move_task_to_state(project_id, task_id, CandidateState.CV_REJECTED.value, column_ids)
-            self.store.claim_key(f"cv_screen:{task_id}")
+            self.store.claim_key(cv_key)
             return
         questions = build_screening_questions(candidate, self.vacancy)
         question_lines = "\n".join(f"{index}. [{item.source}] {item.question}" for index, item in enumerate(questions, start=1))
-        comment = f"{cv_screen_comment(candidate, result)}\n\n## Screening questions\n\n{question_lines}"
-        self.add_comment_once(task_id, "## Bot CV screen", comment)
+        screen_comment = cv_screen_comment(candidate, result).replace("## Bot CV screen\n\n", f"## Bot CV screen\n\nRun: {run_id}\n\n", 1)
+        comment = f"{screen_comment}\n\n## Screening questions\n\n{question_lines}"
+        self.add_comment_once(task_id, f"## Bot CV screen\n\nRun: {run_id}", comment)
         subject, body = screening_email(candidate, self.vacancy, task_id, questions)
-        if self.send_mail(task_id, "screening", candidate.email, subject, body):
-            self.add_comment_once(task_id, "## Email delivered", email_delivered_comment(subject))
+        if self.send_mail(task_id, "screening", candidate.email, subject, body, f"email:screening:{task_id}:{run_id}:{subject}"):
+            delivery_comment = email_delivered_comment(subject).replace("## Email delivered\n\n", f"## Email delivered\n\nRun: {run_id}\n\n", 1)
+            self.add_comment_once(task_id, f"## Email delivered\n\nRun: {run_id}", delivery_comment)
         self.move_task_to_state(project_id, task_id, CandidateState.SCREENING_SENT.value, column_ids)
-        self.store.claim_key(f"cv_screen:{task_id}")
+        self.store.claim_key(cv_key)
 
     def process_inbound_messages(self, project_id: int, column_ids: Dict[str, int]) -> None:
         for summary in self.mailpit.list_messages():

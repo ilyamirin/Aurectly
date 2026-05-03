@@ -34,6 +34,7 @@ class FakeKanboardClient:
                 "pprof, race detector, Prometheus, Linux performance tuning."
             ),
             "date_modification": "100",
+            "date_moved": "100",
         }
 
     def _column_id(self, title: str) -> int:
@@ -65,6 +66,9 @@ class FakeKanboardClient:
         for column in self.columns:
             if int(column["id"]) == int(column_id):
                 self.column = str(column["title"])
+                next_timestamp = str(int(self.task.get("date_modification") or 0) + 1)
+                self.task["date_modification"] = next_timestamp
+                self.task["date_moved"] = next_timestamp
                 return True
         return False
 
@@ -237,6 +241,34 @@ class RecruiterPipelineE2ETest(unittest.TestCase):
             self.assertEqual(kanboard.column, CandidateState.FINAL_INTERVIEW.value)
             self.assertTrue(any("## Homework test result" in item["comment"] for item in kanboard.comments))
             self.assertTrue(any("## Final interview decision" in item["comment"] for item in kanboard.comments))
+
+    def test_manual_return_to_bot_intake_creates_new_cv_screen_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kanboard = FakeKanboardClient()
+            kanboard.column = CandidateState.BOT_INTAKE.value
+            mailpit = FakeMailpitClient()
+            runtime = RecruiterRuntime(
+                state_dir=tmpdir,
+                kanboard=kanboard,
+                mailpit=mailpit,
+                assignments_dir="assignments",
+                email_delivery_mode="mailpit",
+                homework_evaluator=lambda body, slug, assignments_dir: {"passed": True, "score": 100, "output": "ok"},
+            )
+
+            runtime.tick_once()
+            self.assertEqual(kanboard.column, CandidateState.SCREENING_SENT.value)
+            self.assertEqual(len(mailpit.messages), 1)
+
+            kanboard.move_task(7, 11, kanboard._column_id(CandidateState.BOT_INTAKE.value))
+            runtime.tick_once()
+
+            self.assertEqual(kanboard.column, CandidateState.SCREENING_SENT.value)
+            self.assertEqual(len(mailpit.messages), 2)
+            cv_comments = [item for item in kanboard.comments if item["comment"].startswith("## Bot CV screen")]
+            delivered_comments = [item for item in kanboard.comments if item["comment"].startswith("## Email delivered")]
+            self.assertEqual(len(cv_comments), 2)
+            self.assertEqual(len(delivered_comments), 2)
 
     def test_sync_metrics_exports_durable_mail_counts_from_store_and_mailpit(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
