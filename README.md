@@ -21,6 +21,13 @@ Main services:
 - `test-runner-go`: isolated Go assignment evaluation worker.
 - `grafana`, `alloy`, `mimir`, `loki`, `tempo`: local observability stack.
 
+Observability data flow:
+
+- Python services expose Prometheus text metrics on the internal Docker network.
+- Alloy scrapes `recruiter-orchestrator:9100` and `test-runner-go:9101`.
+- Alloy writes metrics to Mimir, Docker logs to Loki, and OTLP traces to Tempo.
+- Grafana provisions datasources and the `Aurecly Overview` dashboard automatically.
+
 Important persistence:
 
 - `data/`: service databases and local certificates; ignored by git.
@@ -168,6 +175,64 @@ https://dashboard.aurecly.localhost:8443
 
 Kanboard task descriptions contain the seeded CVs. Kanboard comments should contain only process events created after the bot starts working with a candidate.
 
+## Observability
+
+Open the main dashboard:
+
+```text
+https://grafana.aurecly.localhost:8443/d/aurecly-overview/aurecly-overview
+```
+
+The `Aurecly Overview` dashboard currently includes:
+
+- candidate KPI stats: total, active, rejected;
+- last pipeline run duration and recent orchestrator errors;
+- current candidate distribution by pipeline state;
+- CV screening decisions and per-candidate CV scores;
+- outbound email counters by type/status;
+- Go test-runner evaluation counters;
+- Kanboard JSON-RPC latency and call counters;
+- Loki log panels filtered by Docker Compose service;
+- Tempo datasource for traces emitted by the orchestrator.
+
+Key custom metrics:
+
+```text
+aurecly_candidates_total
+aurecly_candidates_active
+aurecly_candidates_rejected
+aurecly_candidate_state{state="..."}
+aurecly_candidate_cv_score{candidate="...",decision="..."}
+aurecly_cv_screen_total{decision="..."}
+aurecly_mail_sent_total{type="...",status="..."}
+aurecly_pipeline_runs_total
+aurecly_pipeline_run_duration_seconds
+aurecly_pipeline_last_run_timestamp_seconds
+aurecly_kanboard_api_calls_total{method="...",status="..."}
+aurecly_kanboard_api_latency_seconds{method="..."}
+aurecly_nullclaw_healthy
+aurecly_test_runner_scans_total
+aurecly_test_runner_pending_submissions
+aurecly_test_runner_evaluations_total{status="..."}
+aurecly_test_runner_duration_seconds{candidate="..."}
+```
+
+Useful internal checks:
+
+```sh
+docker compose exec grafana sh -lc 'wget -qO- --header="X-Scope-OrgID: fake" "http://mimir:9009/prometheus/api/v1/query?query=aurecly_candidates_total"'
+docker compose exec grafana sh -lc 'wget -qO- "http://loki:3100/loki/api/v1/label/compose_service/values"'
+docker compose exec grafana sh -lc 'wget -qO- "http://tempo:3200/ready"'
+```
+
+Expected local smoke result after seeding and one orchestrator run:
+
+- `aurecly_candidates_total` returns `5`;
+- Loki label values include `recruiter-orchestrator`, `test-runner-go`, `kanboard`, `mailpit`, `grafana`, `mimir`, `loki`, `tempo`, and `alloy`;
+- Tempo returns `ready`.
+
+Mimir is intentionally configured for single-node local development with replication factor `1`. Do not reuse this exact Mimir configuration for production.
+
 ## Common Commands
 
 Start or update the stack:
@@ -198,6 +263,9 @@ View logs:
 
 ```sh
 docker compose logs -f recruiter-orchestrator
+docker compose logs -f test-runner-go
+docker compose logs -f alloy
+docker compose logs -f grafana
 docker compose logs -f traefik
 docker compose logs -f kanboard
 ```
@@ -256,6 +324,7 @@ Expected:
 - `seed_comments` is `0`;
 - Kanboard shows the HFT Go vacancy project under user `ilya`;
 - each candidate task has a detailed CV in the task description.
+- Grafana `Aurecly Overview` shows `5` candidates after Alloy has scraped the orchestrator metrics.
 
 ## Troubleshooting
 
@@ -309,6 +378,52 @@ https://mail.aurecly.localhost:8443
 ```
 
 The prototype uses Mailpit SMTP/API for local email, not a real inbox.
+
+### Grafana Dashboard Is Empty
+
+First verify that the services are running:
+
+```sh
+docker compose ps grafana alloy mimir loki tempo recruiter-orchestrator test-runner-go
+```
+
+Then check whether Mimir has recruiter metrics:
+
+```sh
+docker compose exec grafana sh -lc 'wget -qO- --header="X-Scope-OrgID: fake" "http://mimir:9009/prometheus/api/v1/query?query=aurecly_candidates_total"'
+```
+
+If the query returns no data, wait one Alloy scrape interval or run the orchestrator once by restarting it:
+
+```sh
+docker compose up -d --force-recreate recruiter-orchestrator
+```
+
+If Mimir logs mention `at least 2 live replicas required` or `too many unhealthy instances in the ring`, confirm that `configs/mimir/mimir.yaml` still has `ingester.ring.replication_factor: 1`.
+
+### Grafana Says `data source not found`
+
+Recreate Grafana so it reloads provisioned datasource UIDs:
+
+```sh
+docker compose up -d --force-recreate grafana
+```
+
+The expected datasource UIDs are `Loki`, `Mimir`, and `Tempo`.
+
+### Tempo Is Not Ready
+
+Tempo may briefly return `503` during startup. Wait 30 seconds and check again:
+
+```sh
+docker compose exec grafana sh -lc 'wget -qO- "http://tempo:3200/ready"'
+```
+
+Expected output:
+
+```text
+ready
+```
 
 ### Telegram Notifications Do Not Arrive
 
