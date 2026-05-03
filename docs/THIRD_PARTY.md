@@ -66,4 +66,5 @@ Grafana Labs documents that core OSS projects such as Grafana, Loki, and Tempo m
 - Do not copy source code from AGPL/GPL projects into this repository without a deliberate license review.
 - Do not modify AGPL/GPL service images unless we are ready to comply with source-offer and network-use obligations.
 - Configuration changes such as disabling Radicale Basic Auth do not change Radicale's GPL license posture, but they do change the deployment security model; keep the service internal and externally gated by Authelia.
+- Docker routing labels, ignored runtime artifacts, and local cache directories such as `.playwright-cli/` are deployment/development hygiene changes; they do not alter the project MIT license or third-party license obligations by themselves.
 - If this project is distributed outside local development, include this third-party notice file and re-run a dependency/license review against the exact image digests and package lock state.

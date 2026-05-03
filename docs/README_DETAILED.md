@@ -14,7 +14,7 @@ User-facing services are routed through Traefik and protected by Authelia SSO:
 
 - `kanboard`: vacancy, candidates, candidate state, comments, and seeded CV task bodies.
 - `mailpit`: local SMTP/API inbox for outgoing recruiter email and synthetic candidate replies.
-- `grafana`: operational dashboard provisioned from `configs/grafana/dashboards`.
+- `grafana`: operational dashboard provisioned from `configs/grafana/dashboards`. Its Traefik backend is pinned to the `aurecly_edge` Docker network so Traefik selects the HTTPS-facing network deterministically.
 - `radicale`: local CalDAV demo calendar with seeded final-interview availability. Browser access is protected by Authelia; Radicale's own HTTP authentication is disabled for this local MVP, and the built-in web UI uses the shared `team` namespace.
 - `authelia` and `traefik`: local SSO and HTTPS routing.
 
@@ -41,6 +41,7 @@ Compose bind mounts preserve state across container restart/recreate:
 - `state/aurecly_recruiter_tools.db`: recruiter runtime SQLite state.
 - `nullclaw-data/runtime`: generated nullclaw runtime config and nullclaw runtime files.
 - `submissions`: local homework/submission artifacts when present.
+- `.playwright-cli/` and `nullclaw-data/workspace/artifact.json`: local tool/runtime artifacts ignored by git.
 
 Kanboard remains canonical for candidate state and process history. SQLite runtime state is technical memory only:
 
@@ -439,6 +440,7 @@ scripts/local_smoke.sh
 - `scripts/security_check.sh` blocks staged env files, private key files, and likely secrets through gitleaks.
 - Telegram and OpenRouter secrets belong only in `.env`.
 - Runtime nullclaw config is generated under `nullclaw-data/runtime/`, which is ignored.
+- Local browser/test caches and one-off agent artifacts, including `.playwright-cli/` and `nullclaw-data/workspace/artifact.json`, are ignored and should not be committed.
 - Kanboard API token is the local MVP token `local-development-token`; do not reuse it outside local development.
 - Radicale has `auth.type = none` in `configs/radicale/config`; keep `radicale:5232` on the internal Compose network and access it externally only through Traefik with the Authelia middleware. The built-in web UI is for the local demo only; use the shared username `team`.
 - Candidate email is untrusted input. The runtime parses it as data and keeps side effects behind deterministic policy gates.
