@@ -176,9 +176,7 @@ services:
       KANBOARD_URL: http://kanboard/jsonrpc.php
       KANBOARD_API_TOKEN: local-development-token
       MAILPIT_API_URL: http://mailpit:8025
-      ORCHESTRATOR_STATE_DIR: /app/state
-    volumes:
-      - ./state:/app/state:ro
+      ORCHESTRATOR_STATUS_API_URL: http://recruiter-orchestrator:9102
     labels:
       - traefik.enable=true
       - traefik.http.routers.dashboard.rule=Host(`${DASHBOARD_HOST:-dashboard.aurecly.localhost}`)

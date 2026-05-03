@@ -1,6 +1,7 @@
 import unittest
+from tempfile import TemporaryDirectory
 
-from recruiter.notifications import event_id, format_notification, initialize_notification_history, notify_new_events
+from recruiter.notifications import NotificationHistory, event_id, format_notification, initialize_notification_history, notify_new_events
 
 
 class FakeNotifier:
@@ -103,6 +104,26 @@ class NotificationTest(unittest.TestCase):
 
         self.assertEqual(state["notified_event_ids"], [event_id(event)])
         self.assertEqual(sent, [])
+
+    def test_notify_new_events_uses_sqlite_history_when_provided(self) -> None:
+        event = {
+            "type": "cv_screen",
+            "candidate": "Nikita Sokolov",
+            "state": "Screening sent",
+            "decision": "advance",
+        }
+        state = {"events": [event]}
+        notifier = FakeNotifier()
+
+        with TemporaryDirectory() as tmpdir:
+            history = NotificationHistory(tmpdir)
+            first_sent = notify_new_events(state, notifier, history)
+            second_sent = notify_new_events(state, notifier, history)
+
+        self.assertEqual(first_sent, [event_id(event)])
+        self.assertEqual(second_sent, [])
+        self.assertEqual(len(notifier.messages), 1)
+        self.assertNotIn("notified_event_ids", state)
 
     def test_format_rejection_notification(self) -> None:
         message = format_notification(

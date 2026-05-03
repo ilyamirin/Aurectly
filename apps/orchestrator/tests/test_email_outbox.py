@@ -12,6 +12,11 @@ class FakeMailpit:
         self.sent.append((to_address, subject, body))
 
 
+class BrokenMailpit:
+    def send(self, to_address: str, subject: str, body: str) -> None:
+        raise OSError("smtp unavailable")
+
+
 class FakeKanboard:
     def __init__(self) -> None:
         self.comments = []
@@ -66,6 +71,18 @@ class EmailOutboxTest(unittest.TestCase):
             self.assertEqual(len(kanboard.comments), 1)
             self.assertIn("## Email delivered", kanboard.comments[0][1])
             self.assertEqual(outbox.list()[0]["state"], "sent")
+
+    def test_mailpit_delivery_failure_marks_item_failed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            outbox = EmailOutbox(tmpdir)
+            outbox.enqueue("key-1", "screening", 11, "Nikita", "n@example.test", "Subject", "Body")
+
+            dispatch_email_outbox(outbox, "mailpit", BrokenMailpit())
+
+            item = outbox.list()[0]
+            self.assertEqual(item["state"], "failed")
+            self.assertEqual(item["delivery_mode"], "mailpit")
+            self.assertIn("smtp unavailable", item["error"])
 
 
 if __name__ == "__main__":

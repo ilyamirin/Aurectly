@@ -1,14 +1,40 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Dict, Iterable, List, Protocol, Set
+from typing import Any, Dict, Iterable, List, Optional, Protocol, Set
 
 from .observability import log_event, metrics
+from .runtime_store import RuntimeStore, utc_now
 
 
 class Notifier(Protocol):
     def send(self, text: str) -> None:
         ...
+
+
+class NotificationHistory:
+    def __init__(self, state_dir: str) -> None:
+        self.store = RuntimeStore(state_dir)
+
+    def list_ids(self) -> Set[str]:
+        with self.store.connect() as conn:
+            rows = conn.execute("select event_id from notification_history").fetchall()
+        return {str(row["event_id"]) for row in rows}
+
+    def mark_sent(self, event: Dict[str, Any]) -> None:
+        with self.store.transaction() as conn:
+            conn.execute(
+                """
+                insert or ignore into notification_history(event_id, event_type, candidate, created_at)
+                values (?, ?, ?, ?)
+                """,
+                (
+                    event_id(event),
+                    str(event.get("type") or ""),
+                    str(event.get("candidate") or ""),
+                    utc_now(),
+                ),
+            )
 
 
 NOTIFIABLE_EVENT_TYPES = {
@@ -81,8 +107,8 @@ def format_notification(event: Dict[str, Any]) -> str:
     return headline + "\n" + "\n".join(details)
 
 
-def notify_new_events(state: Dict[str, Any], notifier: Notifier) -> List[str]:
-    notified: Set[str] = set(str(item) for item in state.get("notified_event_ids", []))
+def notify_new_events(state: Dict[str, Any], notifier: Notifier, history: Optional[NotificationHistory] = None) -> List[str]:
+    notified: Set[str] = history.list_ids() if history is not None else set(str(item) for item in state.get("notified_event_ids", []))
     sent: List[str] = []
 
     for original in state.get("events", []):
@@ -98,11 +124,14 @@ def notify_new_events(state: Dict[str, Any], notifier: Notifier) -> List[str]:
             log_event("telegram_notification_error", level="error", event_id=current_id, event_type=event_type, error=str(exc))
             continue
         notified.add(current_id)
+        if history is not None:
+            history.mark_sent(event)
         sent.append(current_id)
         metrics.inc("aurecly_telegram_notifications_total", labels={"type": event_type, "status": "ok"})
         log_event("telegram_notification_sent", event_id=current_id, event_type=event_type, candidate=event.get("candidate"))
 
-    state["notified_event_ids"] = sorted(notified)
+    if history is None:
+        state["notified_event_ids"] = sorted(notified)
     return sent
 
 
@@ -110,11 +139,17 @@ def normalize_events(events: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [with_event_id(dict(event)) for event in events]
 
 
-def initialize_notification_history(state: Dict[str, Any]) -> None:
-    if "notified_event_ids" in state:
-        return
-    state["notified_event_ids"] = [
+def initialize_notification_history(state: Dict[str, Any], history: Optional[NotificationHistory] = None) -> None:
+    ids = [
         event_id(event)
         for event in normalize_events(state.get("events", []))
         if str(event.get("type") or "") in NOTIFIABLE_EVENT_TYPES
     ]
+    if history is not None:
+        for event in normalize_events(state.get("events", [])):
+            if str(event.get("type") or "") in NOTIFIABLE_EVENT_TYPES:
+                history.mark_sent(event)
+        return
+    if "notified_event_ids" in state:
+        return
+    state["notified_event_ids"] = ids

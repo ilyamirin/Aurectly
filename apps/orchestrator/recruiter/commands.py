@@ -5,8 +5,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from .json_store import JsonFileStore
 from .observability import log_event, metrics
+from .runtime_store import RuntimeStore, dumps_json, loads_json
 
 
 COMMAND_STATUSES = {"queued", "running", "succeeded", "failed", "skipped"}
@@ -27,16 +27,39 @@ def content_hash(value: str) -> str:
 
 class CommandQueue:
     def __init__(self, state_dir: str) -> None:
-        self.store = JsonFileStore(state_dir, "commands.json", {"commands": []})
+        self.store = RuntimeStore(state_dir)
+
+    def _row_to_command(self, row: Any) -> Dict[str, Any]:
+        command = {
+            "id": row["id"],
+            "idempotency_key": row["idempotency_key"],
+            "type": row["type"],
+            "task_id": int(row["task_id"]),
+            "target_state": row["target_state"],
+            "content_hash": row["content_hash"],
+            "payload": loads_json(row["payload_json"], {}),
+            "source": row["source"],
+            "status": row["status"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "attempts": int(row["attempts"] or 0),
+        }
+        for field in ("error", "started_at", "started_monotonic", "finished_at"):
+            if row[field] is not None:
+                command[field] = row[field]
+        if row["result_json"] is not None:
+            command["result"] = loads_json(row["result_json"], {})
+        return command
 
     def list(self) -> List[Dict[str, Any]]:
-        return list(self.store.load().get("commands", []))
+        with self.store.connect() as conn:
+            rows = conn.execute("select * from commands order by created_at, id").fetchall()
+        return [self._row_to_command(row) for row in rows]
 
     def get(self, command_id_value: str) -> Optional[Dict[str, Any]]:
-        for command in self.list():
-            if command.get("id") == command_id_value:
-                return dict(command)
-        return None
+        with self.store.connect() as conn:
+            row = conn.execute("select * from commands where id = ?", (command_id_value,)).fetchone()
+        return self._row_to_command(row) if row is not None else None
 
     def enqueue(
         self,
@@ -47,12 +70,7 @@ class CommandQueue:
         payload: Dict[str, Any],
         source: str = "api",
     ) -> Dict[str, Any]:
-        current = self.store.load()
-        commands = list(current.get("commands", []))
         idempotency_key = f"{command_type}:{task_id}:{target_state}:{content_hash_value}"
-        for command in commands:
-            if command.get("idempotency_key") == idempotency_key:
-                return dict(command)
         now = utc_now()
         command = {
             "id": command_id(command_type, task_id, target_state, content_hash_value),
@@ -68,9 +86,33 @@ class CommandQueue:
             "updated_at": now,
             "attempts": 0,
         }
-        commands.append(command)
-        current["commands"] = commands
-        self.store.save(current)
+        with self.store.transaction() as conn:
+            existing = conn.execute("select * from commands where idempotency_key = ?", (idempotency_key,)).fetchone()
+            if existing is not None:
+                return self._row_to_command(existing)
+            conn.execute(
+                """
+                insert into commands(
+                    id, idempotency_key, type, task_id, target_state, content_hash,
+                    source, status, payload_json, attempts, created_at, updated_at
+                )
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    command["id"],
+                    command["idempotency_key"],
+                    command["type"],
+                    command["task_id"],
+                    command["target_state"],
+                    command["content_hash"],
+                    command["source"],
+                    command["status"],
+                    dumps_json(command["payload"]),
+                    command["attempts"],
+                    command["created_at"],
+                    command["updated_at"],
+                ),
+            )
         metrics.inc("aurecly_commands_total", labels={"type": command_type, "status": "queued"})
         log_event("command_queued", command_id=command["id"], command_type=command_type, task_id=task_id, source=source)
         return dict(command)
@@ -79,26 +121,45 @@ class CommandQueue:
         return [command for command in self.list() if command.get("status") == "queued"]
 
     def latest_for_task(self, task_id: int, statuses: Optional[set[str]] = None) -> Optional[Dict[str, Any]]:
-        candidates = [
-            command
-            for command in self.list()
-            if int(command.get("task_id") or 0) == task_id and (statuses is None or command.get("status") in statuses)
-        ]
-        candidates.sort(key=lambda item: str(item.get("updated_at") or item.get("created_at") or ""), reverse=True)
-        return dict(candidates[0]) if candidates else None
+        params: List[Any] = [task_id]
+        sql = "select * from commands where task_id = ?"
+        if statuses is not None:
+            placeholders = ", ".join("?" for _ in statuses)
+            sql += f" and status in ({placeholders})"
+            params.extend(sorted(statuses))
+        sql += " order by coalesce(updated_at, created_at) desc, id desc limit 1"
+        with self.store.connect() as conn:
+            row = conn.execute(sql, params).fetchone()
+        return self._row_to_command(row) if row is not None else None
 
     def update(self, command_id_value: str, **fields: Any) -> Dict[str, Any]:
-        current = self.store.load()
-        commands = list(current.get("commands", []))
-        for index, command in enumerate(commands):
-            if command.get("id") != command_id_value:
+        allowed = {
+            "status": "status",
+            "attempts": "attempts",
+            "started_at": "started_at",
+            "started_monotonic": "started_monotonic",
+            "finished_at": "finished_at",
+            "error": "error",
+            "result": "result_json",
+        }
+        assignments = []
+        values: List[Any] = []
+        for key, value in fields.items():
+            column = allowed.get(key)
+            if column is None:
                 continue
-            updated = {**command, **fields, "updated_at": utc_now()}
-            commands[index] = updated
-            current["commands"] = commands
-            self.store.save(current)
-            return dict(updated)
-        raise KeyError(command_id_value)
+            assignments.append(f"{column} = ?")
+            values.append(dumps_json(value) if key == "result" else value)
+        assignments.append("updated_at = ?")
+        values.append(utc_now())
+        values.append(command_id_value)
+        with self.store.transaction() as conn:
+            existing = conn.execute("select id from commands where id = ?", (command_id_value,)).fetchone()
+            if existing is None:
+                raise KeyError(command_id_value)
+            conn.execute(f"update commands set {', '.join(assignments)} where id = ?", values)
+            row = conn.execute("select * from commands where id = ?", (command_id_value,)).fetchone()
+        return self._row_to_command(row)
 
     def claim(self, command_id_value: str) -> Optional[Dict[str, Any]]:
         command = self.get(command_id_value)

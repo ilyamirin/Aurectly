@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-import json
 import os
 from collections import Counter
 from datetime import datetime
-from pathlib import Path
 from typing import Any, Optional
 
 import streamlit as st
+
+from apps.dashboard.state_client import load_state_from_api
 
 
 DEFAULT_LINKS = {
@@ -19,16 +19,17 @@ DEFAULT_LINKS = {
 
 
 def load_state() -> dict[str, Any]:
-    path = Path(os.environ.get("ORCHESTRATOR_STATE_DIR", "/app/state")) / "pipeline_state.json"
-    if not path.exists():
+    api_url = os.environ.get("ORCHESTRATOR_STATUS_API_URL", "http://recruiter-orchestrator:9102")
+    try:
+        return load_state_from_api(api_url)
+    except Exception as exc:
         return {
             "candidates": [],
             "columns": [],
             "events": [],
-            "state_file_missing": True,
+            "status_api_error": str(exc),
             "vacancy": {"title": "No vacancy seeded yet", "stack": ""},
         }
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def service_url(name: str) -> str:
@@ -275,8 +276,8 @@ with header_right:
     if st.button("Refresh", width="stretch"):
         st.rerun()
 
-if state.get("state_file_missing"):
-    st.warning("No pipeline state found. Seed data with `docker compose exec recruiter-orchestrator python -m recruiter.seed`.")
+if state.get("status_api_error"):
+    st.warning(f"Orchestrator status API is unavailable: {state['status_api_error']}")
 
 render_kpis(state, candidates)
 

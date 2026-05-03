@@ -31,7 +31,8 @@ Observability data flow:
 Important persistence:
 
 - `data/`: service databases and local certificates; ignored by git.
-- `state/`: orchestrator/dashboard state; ignored by git.
+- `state/aurecly_orchestrator.db`: SQLite runtime store for orchestrator pipeline cache, command queue, email outbox, notification history, and migration metadata; ignored by git.
+- `state/*.json.migrated.bak`: legacy JSON backups created after first SQLite migration; ignored by git.
 - `submissions/`: local candidate test submissions; ignored by git.
 - `nullclaw-data/runtime/`: generated nullclaw runtime config; ignored by git.
 - `nullclaw-data/workspace/memory/`: generated nullclaw markdown memory; ignored by git.
@@ -80,7 +81,7 @@ Side effects are implemented in the orchestrator, not directly in nullclaw. For 
 
 Mailpit is a local development substitute for a corporate mail server. It acts as an SMTP capture server: application code can send messages to Mailpit, Mailpit stores them locally, and the web UI lets operators inspect the subject, body, headers, and attachments without sending anything to real candidates.
 
-Mailpit is not the source of truth for recruiting state. Pipeline state lives in Kanboard and the orchestrator state files. Captured Mailpit messages are only delivery artifacts for local testing and can be deleted without changing candidate state.
+Mailpit is not the source of truth for recruiting state. Candidate state lives in Kanboard, and orchestrator runtime state lives in `state/aurecly_orchestrator.db`. Captured Mailpit messages are only delivery artifacts for local testing and can be deleted without changing candidate state.
 
 The orchestrator never sends email directly from nullclaw or Kanboard. It creates an outbox item first, then a dispatcher sends that item only if the local delivery policy allows it. The intended delivery model is:
 
@@ -136,7 +137,7 @@ docker compose up -d --force-recreate recruiter-orchestrator
 docker compose exec nullclaw sh -lc 'aurecly-orchestrator-api POST "/commands/screening/send?query=Nikita"'
 
 # 4. Check the outbox state.
-docker compose exec recruiter-orchestrator python -c 'import json; d=json.load(open("/app/state/email_outbox.json")); print([(i["candidate"], i["state"], i.get("delivery_mode")) for i in d.get("items", [])])'
+docker compose exec recruiter-orchestrator python -c 'import sqlite3; c=sqlite3.connect("/app/state/aurecly_orchestrator.db"); print(c.execute("select candidate, state, delivery_mode from email_outbox order by id").fetchall())'
 
 # 5. Check captured Mailpit messages.
 docker compose exec recruiter-orchestrator python -c 'import requests; d=requests.get("http://mailpit:8025/api/v1/messages", timeout=5).json(); print(d.get("total")); print([(m.get("To", [{}])[0].get("Address"), m.get("Subject")) for m in d.get("messages", [])[:5]])'
@@ -421,10 +422,10 @@ Recruiting logic is split intentionally:
 - Kanboard stores durable vacancy/candidate state.
 - The Python orchestrator handles deterministic workflow steps, retries, and integrations.
 - nullclaw/openclaw is used through mounted workspace skills under `nullclaw-data/workspace/skills/`; bot source code is not modified.
-- Streamlit reads orchestrator state and links back to the source-of-truth services.
+- Streamlit reads the orchestrator Status API and links back to the source-of-truth services.
 - The orchestrator exposes an internal API on `recruiter-orchestrator:9102` for status reads and deterministic command requests.
 - Kanboard task column `Bot intake` is a trigger: the orchestrator queues and processes `screening/send` for that candidate.
-- Command history is persisted in `state/commands.json`; email drafts and delivery state are persisted in `state/email_outbox.json`.
+- Command history, email drafts, delivery state, and notification history are persisted in `state/aurecly_orchestrator.db`.
 
 The current dashboard iteration is read-only. Manual actions such as retry, advance, and reject are planned but intentionally disabled in the UI for now.
 
@@ -531,7 +532,7 @@ docker compose up -d --force-recreate recruiter-orchestrator
 Inspect the outbox:
 
 ```sh
-docker compose exec recruiter-orchestrator python -c 'import json; d=json.load(open("/app/state/email_outbox.json")); print([(i.get("id"), i.get("candidate"), i.get("state"), i.get("delivery_mode")) for i in d.get("items", [])])'
+docker compose exec recruiter-orchestrator python -c 'import sqlite3; c=sqlite3.connect("/app/state/aurecly_orchestrator.db"); print(c.execute("select id, candidate, state, delivery_mode from email_outbox order by id").fetchall())'
 ```
 
 Inspect Mailpit through the internal API:

@@ -11,10 +11,11 @@ from .commands import CommandQueue
 from .content import cv_screen_comment, rejection_email, screening_email
 from .email_outbox import EmailOutbox, dispatch_email_outbox
 from .heuristics import CandidateProfile, VacancyProfile, build_screening_questions, screen_cv
-from .notifications import initialize_notification_history, normalize_events, notify_new_events
+from .notifications import NotificationHistory, initialize_notification_history, normalize_events, notify_new_events
 from .observability import log_event, metrics, setup_tracing, span, start_metrics_server
 from .pipeline import CandidateState
 from .state import StateStore
+from .state_sync import sync_candidates_from_kanboard_snapshot
 from .status_api import status_snapshot
 from .workflows import enqueue_bot_intake_commands, handle_candidate_retry, handle_screening_send
 
@@ -162,13 +163,15 @@ def run_once() -> None:
 
             seed_local_state(os.environ.get("STATE_DIR", "/app/state"), load_candidates(os.environ.get("CANDIDATES_FILE", "/app/seed_data/candidates.json")))
             state = store.load()
-        initialize_notification_history(state)
+        history = NotificationHistory(os.environ.get("STATE_DIR", "/app/state"))
+        initialize_notification_history(state, history)
         if os.environ.get("KANBOARD_URL") and os.environ.get("KANBOARD_API_TOKEN"):
             client = env_client()
             try:
                 snapshot = status_snapshot(lambda: client, os.environ.get("STATE_DIR", "/app/state"))
                 update_kanboard_snapshot_metrics(snapshot)
                 state["kanboard_snapshot"] = snapshot
+                sync_candidates_from_kanboard_snapshot(state, snapshot)
                 queue = CommandQueue(os.environ.get("STATE_DIR", "/app/state"))
                 outbox = EmailOutbox(os.environ.get("STATE_DIR", "/app/state"))
                 enqueue_bot_intake_commands(queue, client)
@@ -182,7 +185,7 @@ def run_once() -> None:
         else:
             state = process_local_state(state)
         state["events"] = normalize_events(state.get("events", []))
-        notify_new_events(state, TelegramNotifier(os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_OWNER_CHAT_ID", "")))
+        notify_new_events(state, TelegramNotifier(os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_OWNER_CHAT_ID", "")), history)
         store.save(state)
     metrics.set("aurecly_pipeline_last_run_timestamp_seconds", time.time())
     metrics.set("aurecly_pipeline_run_duration_seconds", time.time() - started)

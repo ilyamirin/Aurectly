@@ -4,16 +4,37 @@ from typing import Any, Dict, List, Optional
 
 from .clients import KanboardClient, MailpitClient
 from .commands import utc_now
-from .json_store import JsonFileStore
 from .observability import log_event, metrics, span
+from .runtime_store import RuntimeStore
 
 
 class EmailOutbox:
     def __init__(self, state_dir: str) -> None:
-        self.store = JsonFileStore(state_dir, "email_outbox.json", {"items": []})
+        self.store = RuntimeStore(state_dir)
+
+    def _row_to_item(self, row: Any) -> Dict[str, Any]:
+        item = {
+            "id": row["id"],
+            "idempotency_key": row["idempotency_key"],
+            "type": row["type"],
+            "task_id": int(row["task_id"]),
+            "candidate": row["candidate"],
+            "to": row["to_address"],
+            "subject": row["subject"],
+            "body": row["body"],
+            "state": row["state"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+        for field in ("delivery_mode", "error", "delivered_at"):
+            if row[field] is not None:
+                item[field] = row[field]
+        return item
 
     def list(self) -> List[Dict[str, Any]]:
-        return list(self.store.load().get("items", []))
+        with self.store.connect() as conn:
+            rows = conn.execute("select * from email_outbox order by created_at, id").fetchall()
+        return [self._row_to_item(row) for row in rows]
 
     def enqueue(
         self,
@@ -25,46 +46,80 @@ class EmailOutbox:
         subject: str,
         body: str,
     ) -> Dict[str, Any]:
-        current = self.store.load()
-        items = list(current.get("items", []))
-        for item in items:
-            if item.get("idempotency_key") == idempotency_key:
-                return dict(item)
-            if int(item.get("task_id") or 0) == task_id and item.get("type") == email_type and item.get("state") in {"queued", "sent"}:
-                return dict(item)
         now = utc_now()
-        item = {
-            "id": f"email_{len(items) + 1:06d}",
-            "idempotency_key": idempotency_key,
-            "type": email_type,
-            "task_id": task_id,
-            "candidate": candidate,
-            "to": to_address,
-            "subject": subject,
-            "body": body,
-            "state": "queued",
-            "created_at": now,
-            "updated_at": now,
-        }
-        items.append(item)
-        current["items"] = items
-        self.store.save(current)
+        with self.store.transaction() as conn:
+            existing = conn.execute(
+                "select * from email_outbox where idempotency_key = ?",
+                (idempotency_key,),
+            ).fetchone()
+            if existing is not None:
+                return self._row_to_item(existing)
+            existing = conn.execute(
+                """
+                select * from email_outbox
+                where task_id = ? and type = ? and state in ('queued', 'sent')
+                order by created_at, id limit 1
+                """,
+                (task_id, email_type),
+            ).fetchone()
+            if existing is not None:
+                return self._row_to_item(existing)
+            count = int(conn.execute("select count(*) from email_outbox").fetchone()[0])
+            item_id = f"email_{count + 1:06d}"
+            conn.execute(
+                """
+                insert into email_outbox(
+                    id, idempotency_key, type, task_id, candidate, to_address,
+                    subject, body, state, created_at, updated_at
+                )
+                values (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
+                """,
+                (
+                    item_id,
+                    idempotency_key,
+                    email_type,
+                    task_id,
+                    candidate,
+                    to_address,
+                    subject,
+                    body,
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute("select * from email_outbox where id = ?", (item_id,)).fetchone()
         metrics.inc("aurecly_email_outbox_events_total", labels={"state": "queued"})
+        item = self._row_to_item(row)
         log_event("email_outbox_created", email_id=item["id"], email_type=email_type, task_id=task_id, candidate=candidate)
-        return dict(item)
+        return item
 
     def update(self, item_id: str, **fields: Any) -> Dict[str, Any]:
-        current = self.store.load()
-        items = list(current.get("items", []))
-        for index, item in enumerate(items):
-            if item.get("id") != item_id:
+        allowed = {
+            "state": "state",
+            "delivery_mode": "delivery_mode",
+            "error": "error",
+            "delivered_at": "delivered_at",
+            "subject": "subject",
+            "body": "body",
+        }
+        assignments = []
+        values: List[Any] = []
+        for key, value in fields.items():
+            column = allowed.get(key)
+            if column is None:
                 continue
-            updated = {**item, **fields, "updated_at": utc_now()}
-            items[index] = updated
-            current["items"] = items
-            self.store.save(current)
-            return dict(updated)
-        raise KeyError(item_id)
+            assignments.append(f"{column} = ?")
+            values.append(value)
+        assignments.append("updated_at = ?")
+        values.append(utc_now())
+        values.append(item_id)
+        with self.store.transaction() as conn:
+            existing = conn.execute("select id from email_outbox where id = ?", (item_id,)).fetchone()
+            if existing is None:
+                raise KeyError(item_id)
+            conn.execute(f"update email_outbox set {', '.join(assignments)} where id = ?", values)
+            row = conn.execute("select * from email_outbox where id = ?", (item_id,)).fetchone()
+        return self._row_to_item(row)
 
     def queued(self) -> List[Dict[str, Any]]:
         return [item for item in self.list() if item.get("state") == "queued"]
