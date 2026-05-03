@@ -1,105 +1,71 @@
-# Aurecly
+# Aurecly Recruiter Bot MVP
 
-Local recruiting automation stack for a Go backend vacancy. Kanboard is the durable source of truth: vacancies are Kanboard projects, candidates are Kanboard tasks, task columns are candidate state, and bot decisions are written back as task comments. Nullclaw owns all recruiter orchestration. Mailpit is the local SMTP capture server for development email. Grafana is the operator dashboard.
+![Aurecly recruiter cockpit](docs/assets/aurecly-recruiter-cockpit.jpeg)
+
+Aurecly is a local Docker Compose prototype for recruiter automation. The name is a stylized backronym from **AUtomatic RECruiter CLient**. The demo vacancy is **Go Backend Developer - High-Frequency Crypto Trading**.
+
+Kanboard is the source of truth:
+
+- vacancy = Kanboard project;
+- candidate = Kanboard task;
+- pipeline state = Kanboard column;
+- CV/profile = Kanboard task description;
+- bot decisions and process history = Kanboard task comments.
+
+Nullclaw owns the recruiter runtime. It runs the Telegram/chat gateway, recruiter daemon, recruiter CLI, Mailpit polling, Kanboard writes, metrics endpoint, and Go homework evaluation. There is no separate `recruiter-orchestrator`, Streamlit dashboard, or external test-runner service in the current architecture.
+
+For full architecture, pipeline, email flow, observability, security, and troubleshooting details, read [docs/README_DETAILED.md](docs/README_DETAILED.md). For third-party licenses and attribution, read [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).
 
 ## Services
 
-- `kanboard`: source of truth for vacancies, candidates, task state, and process comments.
-- `nullclaw`: Telegram/chat bot plus Aurecly recruiter runtime, scheduler, metrics endpoint, email processing, and Go homework evaluation.
-- `mailpit`: local SMTP/API sandbox for outgoing and synthetic incoming candidate email.
-- `grafana`, `alloy`, `mimir`, `loki`, `tempo`: observability stack.
-- `authelia`, `traefik`: local SSO and HTTPS routing.
-- `radicale`: demo team availability calendar.
+- `kanboard`: vacancy, candidates, state, comments.
+- `nullclaw`: recruiter bot/runtime, Telegram channel, CLI, daemon, metrics.
+- `mailpit`: local email capture and candidate reply testing.
+- `grafana`: operational dashboard.
+- `alloy`, `mimir`, `loki`, `tempo`: observability.
+- `traefik`, `authelia`: local HTTPS routing and SSO.
+- `radicale`: local demo calendar.
 
-There is intentionally no separate `recruiter-orchestrator`, `streamlit-dashboard`, or `test-runner-go` service. The bot container owns orchestration, and Kanboard/Grafana are the UI surfaces.
+## Quick Start
 
-## Runtime Model
+Prerequisites:
 
-Canonical state:
+- Docker Desktop with Compose v2.
+- `mkcert` for trusted local HTTPS.
+- `gitleaks` for the pre-commit security hook.
 
-- Kanboard project = vacancy.
-- Kanboard task = candidate.
-- Kanboard column = candidate state.
-- Kanboard comments = human-readable audit trail.
-- Mailpit/mail server = email artifacts.
-
-Bot runtime memory lives in `state/aurecly_recruiter_bot.db` and stores only technical data:
-
-- processed mail message ids;
-- idempotency keys;
-- artifact hashes;
-- job run metadata;
-- notification/runtime dedupe.
-
-If SQLite is lost, candidate state and process history should still be recoverable from Kanboard and mail artifacts.
-
-## Recruiter Pipeline
-
-`aurecly-recruiter daemon` runs inside the nullclaw container. It periodically reads Kanboard, processes candidates by state, polls Mailpit, writes comments, moves tasks, and exposes Prometheus metrics on `nullclaw:9100`.
-
-Current automated flow:
-
-1. `CV received` or `Bot intake`
-   - score CV;
-   - generate screening questions;
-   - write `## Bot CV screen` and `## Screening questions`;
-   - send screening email through Mailpit when `EMAIL_DELIVERY_MODE=mailpit`;
-   - move candidate to `Screening sent`.
-2. `Screening sent`
-   - read candidate reply from Mailpit using `[AUR-TASK-<id>]`;
-   - parse answers;
-   - write `## Candidate screening answers`;
-   - move candidate to `Screening answered`;
-   - score answers and write `## Bot screening evaluation`;
-   - policy gate either moves to `Screening rejected`, manual review, or sends coding assignment and moves to `Test sent`.
-3. `Test sent`
-   - read homework reply from Mailpit;
-   - extract fenced `go.mod` and `.go` files;
-   - copy assignment tests and run `go test ./...` inside nullclaw;
-   - write `## Homework submission received` and `## Homework test result`;
-   - move passing candidates to `Final interview`.
-
-Nullclaw may discuss decisions with the owner conversationally, but side effects must go through deterministic `aurecly-recruiter` commands.
-
-## Common Commands
-
-Start the stack:
+Install local helpers on macOS:
 
 ```bash
-docker compose up -d --build
+brew install mkcert nss gitleaks
 ```
 
-Bootstrap demo data:
+Create local environment:
 
 ```bash
-docker compose exec nullclaw python3 -m recruiter_bot.seed --mode bootstrap
+cp .env.example .env
 ```
 
-Reset demo candidates, bot runtime memory, and Mailpit:
+Set real values in `.env` for:
+
+- `OPENROUTER_API_KEY`
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_OWNER_CHAT_ID`
+
+Generate trusted local certificates:
 
 ```bash
-scripts/reset-demo.sh --yes-reset-demo
+./scripts/setup-local-tls.sh
+docker compose up -d --force-recreate traefik
 ```
 
-Run one recruiter cycle:
+Start and seed the demo:
 
 ```bash
-docker compose exec nullclaw aurecly-recruiter tick --once
+scripts/bootstrap-demo.sh
 ```
 
-Inspect Kanboard summary through the bot runtime:
-
-```bash
-docker compose exec nullclaw aurecly-recruiter summary
-docker compose exec nullclaw aurecly-recruiter candidate Nikita
-docker compose exec nullclaw aurecly-recruiter runtime-counts
-```
-
-Local delivery defaults to Mailpit:
-
-```bash
-docker compose up -d --force-recreate nullclaw
-```
+This starts the stack, seeds the Kanboard vacancy/candidates, seeds demo calendar slots, verifies Grafana provisioning, and runs one recruiter tick.
 
 ## Local URLs
 
@@ -109,53 +75,91 @@ docker compose up -d --force-recreate nullclaw
 - Calendar: https://calendar.aurecly.localhost:8443
 - Authelia: https://auth.aurecly.localhost:8443
 
-Dev SSO:
+Development SSO:
 
 - username: `ilya`
 - password: `aurecly-dev`
 
-## Observability
+## Basic Workflow
 
-Alloy scrapes recruiter metrics from `nullclaw:9100`. Important metrics include:
+After bootstrap, all seeded candidates start in `CV received`. This column is passive. To start automated processing, move a candidate task in Kanboard to `Bot intake`.
 
-- `aurecly_candidate_state`;
-- `aurecly_candidate_cv_score`;
-- `aurecly_candidate_screening_score`;
-- `aurecly_candidate_homework_score`;
-- `aurecly_recruiter_tick_duration_seconds`;
-- `aurecly_mail_messages_processed_total`;
-- `aurecly_policy_decisions_total`;
-- `aurecly_homework_evaluations_total`.
+The bot then:
 
-Grafana is the replacement for the old Streamlit dashboard. Candidate-level decisions belong in Kanboard comments; aggregate operational metrics belong in Grafana.
+1. screens the CV from the task description;
+2. writes Kanboard comments with the decision and generated questions;
+3. sends screening or rejection email through Mailpit when `EMAIL_DELIVERY_MODE=mailpit`;
+4. processes candidate replies from Mailpit by `[AUR-TASK-<id>]`;
+5. sends and evaluates Go homework;
+6. moves passing candidates to `Final interview`.
 
-## Testing
+## Useful Commands
 
-Run bot unit/config tests:
+Run one recruiter cycle:
+
+```bash
+docker compose exec nullclaw aurecly-recruiter tick --once
+```
+
+Show vacancy/candidate summary:
+
+```bash
+docker compose exec nullclaw aurecly-recruiter summary
+```
+
+Show one candidate:
+
+```bash
+docker compose exec nullclaw aurecly-recruiter candidate Nikita
+```
+
+Reset the demo to the initial state:
+
+```bash
+scripts/reset-demo.sh --yes-reset-demo
+```
+
+Run tests:
 
 ```bash
 PYTHONPATH=apps/recruiter_bot PYTHONPYCACHEPREFIX=/private/tmp/pycache python3 -m unittest discover -s apps/recruiter_bot/tests -v
 ```
 
-Validate compose:
+Validate Compose:
 
 ```bash
 docker compose config --quiet
 ```
 
-Manual e2e smoke:
+Run security checks:
 
-1. `scripts/reset-demo.sh --yes-reset-demo`
-2. `docker compose up -d --build nullclaw kanboard mailpit grafana`
-3. `docker compose exec nullclaw aurecly-recruiter tick --once`
-4. Open Mailpit, reply to the screening email with strong numbered answers and keep `[AUR-TASK-<id>]` in the subject.
-5. Run another tick and verify the task reaches `Test sent`.
-6. Reply to the assignment email with fenced `go.mod` and `.go` files.
-7. Run another tick and verify the task reaches `Final interview`.
+```bash
+./scripts/security_check.sh --all
+```
 
-## Security Notes
+## Persistence
 
-- Do not commit `.env`, generated certificates, runtime databases, Mailpit data, or submissions.
-- Nullclaw command policy is generated by `scripts/nullclaw-entrypoint.sh` on every container start, so recreating the container does not reset it. It allows `aurecly-recruiter`/`aurecly-recruiter *` plus basic read-only diagnostics: `pwd`, `ls`, `cat`, `head`, `tail`, `grep`, `which`, `date`, and `echo`.
-- Do not add raw `python`, `go`, `curl`, `docker`, `git`, package-manager, shell, or file-mutation commands to Nullclaw. Recruiter side effects should stay behind `aurecly-recruiter`.
-- Candidate email is untrusted input. The recruiter runtime parses it as data and keeps side effects behind deterministic policy gates.
+Container recreation keeps local state through bind-mounted directories:
+
+- `data/kanboard`
+- `data/mailpit`
+- `data/grafana`
+- `data/mimir`, `data/loki`, `data/tempo`, `data/alloy`
+- `data/radicale`
+- `state`
+- `nullclaw-data/runtime`
+- `submissions`
+
+Bootstrap is non-destructive. `reset-demo.sh --yes-reset-demo` is the explicit destructive demo reset.
+
+## Security
+
+This project's own code and documentation are licensed under the [MIT License](LICENSE). Third-party services, images, packages, APIs, models, and generated assets keep their own licenses or terms; see [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).
+
+Do not commit `.env`, generated certificates, runtime databases, Mailpit data, nullclaw runtime config, or submissions. Enable hooks with:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The pre-commit hook runs `scripts/security_check.sh --staged`.
