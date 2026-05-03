@@ -173,9 +173,29 @@ func bestAsk(book map[float64]float64) string {
 
 
 class RecruiterPipelineE2ETest(unittest.TestCase):
+    def test_cv_received_is_passive_until_manual_bot_intake(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kanboard = FakeKanboardClient()
+            mailpit = FakeMailpitClient()
+            runtime = RecruiterRuntime(
+                state_dir=tmpdir,
+                kanboard=kanboard,
+                mailpit=mailpit,
+                assignments_dir="assignments",
+                email_delivery_mode="mailpit",
+                homework_evaluator=lambda body, slug, assignments_dir: {"passed": True, "score": 100, "output": "ok"},
+            )
+
+            runtime.tick_once()
+
+            self.assertEqual(kanboard.column, CandidateState.CV_RECEIVED.value)
+            self.assertEqual(mailpit.messages, [])
+            self.assertEqual(kanboard.comments, [])
+
     def test_candidate_reaches_final_interview_from_email_replies(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             kanboard = FakeKanboardClient()
+            kanboard.column = CandidateState.BOT_INTAKE.value
             mailpit = FakeMailpitClient()
             runtime = RecruiterRuntime(
                 state_dir=tmpdir,

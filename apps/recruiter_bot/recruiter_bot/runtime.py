@@ -354,7 +354,7 @@ class RecruiterRuntime:
         self.sync_metrics(tasks, ctx["columns_by_id"])
         for task in tasks:
             state = task_column(task, ctx["columns_by_id"])
-            if state in {CandidateState.CV_RECEIVED.value, CandidateState.BOT_INTAKE.value}:
+            if state == CandidateState.BOT_INTAKE.value:
                 self.handle_cv_candidate(int(ctx["project_id"]), task, ctx["column_ids"])
         self.process_inbound_messages(int(ctx["project_id"]), ctx["column_ids"])
         metrics.set("aurecly_recruiter_tick_duration_seconds", time.monotonic() - started)
