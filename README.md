@@ -95,10 +95,10 @@ docker compose exec nullclaw aurecly-recruiter candidate Nikita
 docker compose exec nullclaw aurecly-recruiter runtime-counts
 ```
 
-Use Mailpit mode only for intentional local delivery tests:
+Local delivery defaults to Mailpit:
 
 ```bash
-EMAIL_DELIVERY_MODE=mailpit docker compose up -d --force-recreate nullclaw
+docker compose up -d --force-recreate nullclaw
 ```
 
 ## Local URLs
@@ -146,7 +146,7 @@ docker compose config --quiet
 Manual e2e smoke:
 
 1. `scripts/reset-demo.sh --yes-reset-demo`
-2. `EMAIL_DELIVERY_MODE=mailpit docker compose up -d --build nullclaw kanboard mailpit grafana`
+2. `docker compose up -d --build nullclaw kanboard mailpit grafana`
 3. `docker compose exec nullclaw aurecly-recruiter tick --once`
 4. Open Mailpit, reply to the screening email with strong numbered answers and keep `[AUR-TASK-<id>]` in the subject.
 5. Run another tick and verify the task reaches `Test sent`.

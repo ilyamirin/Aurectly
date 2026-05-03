@@ -132,7 +132,7 @@ services:
       AURECLY_RECRUITER_DAEMON: ${AURECLY_RECRUITER_DAEMON:-1}
       AURECLY_RECRUITER_METRICS_PORT: 9100
       AURECLY_RECRUITER_INTERVAL_SECONDS: ${AURECLY_RECRUITER_INTERVAL_SECONDS:-30}
-      EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-off}
+      EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-mailpit}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
     entrypoint: ["/usr/local/bin/aurecly-nullclaw-entrypoint.sh"]
     command: ["gateway", "--host", "::", "--port", "3000"]

@@ -115,7 +115,7 @@ class RecruiterRuntime:
         kanboard: KanboardClient,
         mailpit: MailpitClient,
         assignments_dir: str = "/app/assignments",
-        email_delivery_mode: str = "off",
+        email_delivery_mode: str = "mailpit",
         homework_evaluator: Optional[Callable[[str, str, str], Dict[str, object]]] = None,
     ) -> None:
         self.store = RuntimeStore(state_dir)
@@ -379,5 +379,5 @@ def runtime_from_env() -> RecruiterRuntime:
             int(os.environ.get("MAILPIT_SMTP_PORT", "1025")),
         ),
         assignments_dir=os.environ.get("ASSIGNMENTS_DIR", "/app/assignments"),
-        email_delivery_mode=os.environ.get("EMAIL_DELIVERY_MODE", "off"),
+        email_delivery_mode=os.environ.get("EMAIL_DELIVERY_MODE", "mailpit"),
     )

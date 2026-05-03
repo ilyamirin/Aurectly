@@ -10,6 +10,6 @@ export MAILPIT_SMTP_HOST="${MAILPIT_SMTP_HOST:-mailpit}"
 export MAILPIT_SMTP_PORT="${MAILPIT_SMTP_PORT:-1025}"
 export STATE_DIR="${STATE_DIR:-/app/state}"
 export ASSIGNMENTS_DIR="${ASSIGNMENTS_DIR:-/app/assignments}"
-export EMAIL_DELIVERY_MODE="${EMAIL_DELIVERY_MODE:-off}"
+export EMAIL_DELIVERY_MODE="${EMAIL_DELIVERY_MODE:-mailpit}"
 
 exec python3 -m recruiter_bot.cli "$@"

@@ -17,6 +17,7 @@ class NullclawComposeConfigTest(unittest.TestCase):
 
         self.assertIn("AURECLY_RECRUITER_DAEMON: ${AURECLY_RECRUITER_DAEMON:-1}", nullclaw_block)
         self.assertIn("AURECLY_RECRUITER_METRICS_PORT: 9100", nullclaw_block)
+        self.assertIn("EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-mailpit}", nullclaw_block)
         self.assertIn("MAILPIT_API_URL: http://mailpit:8025", nullclaw_block)
         self.assertIn("KANBOARD_URL: http://kanboard/jsonrpc.php", nullclaw_block)
         self.assertIn("./state:/app/state", nullclaw_block)
@@ -162,7 +163,7 @@ class NullclawComposeConfigTest(unittest.TestCase):
         self.assertIn('export MAILPIT_API_URL="${MAILPIT_API_URL:-http://mailpit:8025}"', wrapper)
         self.assertIn('export STATE_DIR="${STATE_DIR:-/app/state}"', wrapper)
         self.assertIn('export ASSIGNMENTS_DIR="${ASSIGNMENTS_DIR:-/app/assignments}"', wrapper)
-        self.assertIn('export EMAIL_DELIVERY_MODE="${EMAIL_DELIVERY_MODE:-off}"', wrapper)
+        self.assertIn('export EMAIL_DELIVERY_MODE="${EMAIL_DELIVERY_MODE:-mailpit}"', wrapper)
 
 
 if __name__ == "__main__":
