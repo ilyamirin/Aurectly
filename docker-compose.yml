@@ -125,6 +125,7 @@ services:
     volumes:
       - ./nullclaw-data:/nullclaw-data
       - ./scripts/nullclaw-entrypoint.sh:/usr/local/bin/aurecly-nullclaw-entrypoint.sh:ro
+      - ./scripts/nullclaw-orchestrator-api.sh:/usr/local/bin/aurecly-orchestrator-api:ro
     restart: unless-stopped
     networks:
       - internal
@@ -148,6 +149,7 @@ services:
       SUBMISSIONS_DIR: /app/submissions
       ORCHESTRATOR_METRICS_PORT: 9100
       ORCHESTRATOR_STATUS_PORT: 9102
+      EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-off}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
     volumes:
       - ./state:/app/state

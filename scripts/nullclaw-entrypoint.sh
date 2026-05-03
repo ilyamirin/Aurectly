@@ -43,8 +43,7 @@ cat > "$nullclaw_home/config.json" <<EOF
   "autonomy": {
     "level": "full",
     "allowed_commands": [
-      "curl *",
-      "/usr/bin/curl *",
+      "aurecly-orchestrator-api *",
       "cat",
       "echo",
       "head",

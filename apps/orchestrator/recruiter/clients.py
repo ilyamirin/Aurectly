@@ -146,7 +146,15 @@ class KanboardClient:
         return dict(self.call("getTask", {"task_id": task_id}) or {})
 
     def move_task(self, project_id: int, task_id: int, column_id: int) -> bool:
-        return bool(self.call("moveTaskPosition", {"project_id": project_id, "task_id": task_id, "column_id": column_id, "position": 1}))
+        return bool(
+            self.call(
+                "moveTaskPosition",
+                {"project_id": project_id, "task_id": task_id, "column_id": column_id, "position": 1, "swimlane_id": 0},
+            )
+        )
+
+    def close_task(self, task_id: int) -> bool:
+        return bool(self.call("closeTask", {"task_id": task_id}))
 
 
 @dataclass(frozen=True)

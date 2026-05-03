@@ -54,22 +54,27 @@ Current Telegram behavior:
 
 - The bot can answer questions about vacancies, candidates, and pipeline status.
 - It reads current status from the internal orchestrator status API, which reads Kanboard first and falls back to local state only if Kanboard is unavailable.
+- It can request deterministic orchestrator commands such as sending screening questions or retrying a failed/skipped candidate command.
 - It should answer in plain Russian and not paste raw JSON unless explicitly asked.
-- It does not mutate Kanboard, send email, move tasks, or run tests from Telegram.
+- It does not mutate Kanboard, send email, move tasks, or run tests directly from Telegram.
 
-Internal status API endpoints:
+Internal API endpoints:
 
 ```text
 http://recruiter-orchestrator:9102/summary
 http://recruiter-orchestrator:9102/candidates
 http://recruiter-orchestrator:9102/candidate?query=Nikita
+http://recruiter-orchestrator:9102/commands
+http://recruiter-orchestrator:9102/commands/<command-id>
+POST http://recruiter-orchestrator:9102/commands/screening/send?query=Nikita
+POST http://recruiter-orchestrator:9102/commands/candidate/retry?query=Nikita
 ```
 
 These endpoints are available only on the internal Docker network and are not exposed through Traefik.
 
-Nullclaw command policy is intentionally narrow. The runtime config allows `curl` for read-only status API calls plus basic read-only shell commands such as `cat`, `echo`, `head`, `ls`, `pwd`, and `tail`. Do not replace this with `allowed_commands: ["*"]` unless you intentionally want a much wider shell trust boundary.
+Nullclaw command policy is intentionally narrow. The runtime config allows the `aurecly-orchestrator-api` wrapper for internal orchestrator API calls plus basic read-only shell commands such as `cat`, `echo`, `head`, `ls`, `pwd`, and `tail`. The wrapper rejects non-orchestrator endpoints. Do not replace this with `allowed_commands: ["*"]` unless you intentionally want a much wider shell trust boundary.
 
-Side effects should be implemented in the orchestrator, not directly in nullclaw. For example, a future Telegram command such as “send screening to Nikita” should call an internal orchestrator command endpoint. The orchestrator should then reread Kanboard, validate state, apply idempotency, write comments, create email outbox items, move the task, and emit Telegram notifications.
+Side effects are implemented in the orchestrator, not directly in nullclaw. For example, a Telegram command such as “send screening to Nikita” calls the internal orchestrator command endpoint. The orchestrator rereads Kanboard, validates state, applies idempotency, writes comments, creates email outbox items, moves the task, and emits Telegram notifications.
 
 ## Email Delivery and Mailpit
 
@@ -77,7 +82,7 @@ Mailpit is a local development substitute for a corporate mail server. It acts a
 
 Mailpit is not the source of truth for recruiting state. Pipeline state lives in Kanboard and the orchestrator state files. Captured Mailpit messages are only delivery artifacts for local testing and can be deleted without changing candidate state.
 
-The orchestrator must not send email as a side effect of waking up or running `run_once()`. The intended delivery model is:
+The orchestrator never sends email directly from nullclaw or Kanboard. It creates an outbox item first, then a dispatcher sends that item only if the local delivery policy allows it. The intended delivery model is:
 
 ```text
 pipeline event
@@ -96,7 +101,54 @@ Recommended delivery modes:
 - `mailpit`: deliver queued messages to Mailpit for local inspection.
 - `live`: deliver queued messages through a real provider such as corporate SMTP or a transactional email API.
 
-Seed/demo candidates should not automatically create real outbound email. If full email-flow testing is needed, enable it explicitly in local Mailpit mode and rely on stable outbox idempotency keys so repeated polling or seeding does not create duplicate messages.
+`off` is the safe default. In this mode, a candidate can move to `Screening sent` and the outbox can contain a queued email, but Mailpit will stay empty because SMTP delivery is disabled. This is expected.
+
+Set delivery mode in `.env`:
+
+```text
+EMAIL_DELIVERY_MODE=off
+```
+
+Use `mailpit` only when intentionally testing local delivery:
+
+```text
+EMAIL_DELIVERY_MODE=mailpit
+```
+
+After changing this value, recreate the orchestrator so Docker Compose injects the new environment:
+
+```sh
+docker compose up -d --force-recreate recruiter-orchestrator
+```
+
+Queued outbox items are delivered on the next orchestrator cycle when mode is `mailpit`. Delivery results are written back to Kanboard as comments starting with `## Email delivered`.
+
+Quick local email test:
+
+```sh
+# 1. Enable local SMTP capture in .env:
+# EMAIL_DELIVERY_MODE=mailpit
+
+# 2. Recreate the worker.
+docker compose up -d --force-recreate recruiter-orchestrator
+
+# 3. Trigger a screening command from the allowed nullclaw wrapper.
+docker compose exec nullclaw sh -lc 'aurecly-orchestrator-api POST "/commands/screening/send?query=Nikita"'
+
+# 4. Check the outbox state.
+docker compose exec recruiter-orchestrator python -c 'import json; d=json.load(open("/app/state/email_outbox.json")); print([(i["candidate"], i["state"], i.get("delivery_mode")) for i in d.get("items", [])])'
+
+# 5. Check captured Mailpit messages.
+docker compose exec recruiter-orchestrator python -c 'import requests; d=requests.get("http://mailpit:8025/api/v1/messages", timeout=5).json(); print(d.get("total")); print([(m.get("To", [{}])[0].get("Address"), m.get("Subject")) for m in d.get("messages", [])[:5]])'
+```
+
+Open Mailpit UI:
+
+```text
+https://mail.aurecly.localhost:8443
+```
+
+If the candidate is already past `CV received` or `Bot intake`, `screening/send` is skipped by design. Move the Kanboard task back to `Bot intake` for a fresh manual smoke test.
 
 ## Requirements
 
@@ -252,7 +304,8 @@ The `Aurecly Overview` dashboard currently includes:
 - last pipeline run duration and recent orchestrator errors;
 - current candidate distribution by pipeline state;
 - CV screening decisions and per-candidate CV scores;
-- email draft and delivery activity once the outbox dispatcher is enabled;
+- command queue depth, command results, and command API request activity;
+- email outbox and Mailpit delivery activity;
 - Go test-runner evaluation counters;
 - Kanboard JSON-RPC latency and call counters;
 - Loki log panels filtered by Docker Compose service;
@@ -267,6 +320,14 @@ aurecly_candidates_rejected
 aurecly_candidate_state{state="..."}
 aurecly_candidate_cv_score{candidate="...",decision="..."}
 aurecly_cv_screen_total{decision="..."}
+aurecly_commands_total{type="...",status="..."}
+aurecly_command_duration_seconds{type="..."}
+aurecly_command_queue_depth{status="..."}
+aurecly_command_api_requests_total{endpoint="...",status="..."}
+aurecly_status_api_requests_total{endpoint="...",status="..."}
+aurecly_email_outbox_total{state="...",mode="..."}
+aurecly_email_outbox_events_total{state="..."}
+aurecly_email_delivery_total{type="...",status="..."}
 aurecly_pipeline_runs_total
 aurecly_pipeline_run_duration_seconds
 aurecly_pipeline_last_run_timestamp_seconds
@@ -342,11 +403,12 @@ docker compose up -d --force-recreate traefik
 
 Copy `.env.example` to `.env` and adjust values:
 
-- `OPENROUTER_API_KEY`: API key for OpenRouter.
+- `OPENROUTER_API_KEY`: API key for OpenRouter. The example value is intentionally invalid but lets the container config render.
 - `NULLCLAW_MODEL`: model name, currently `openrouter/qwen/qwen3.6-plus`.
-- `TELEGRAM_BOT_TOKEN`: bot token for owner notifications.
-- `TELEGRAM_OWNER_CHAT_ID`: owner chat ID for Telegram notifications.
-- `KANBOARD_API_TOKEN`: optional local override placeholder; the compose stack currently pins the local development Kanboard JSON-RPC token to `local-development-token` for service-to-service consistency.
+- `TELEGRAM_BOT_TOKEN`: bot token for owner notifications and Telegram chat. The example value is invalid and safe to commit.
+- `TELEGRAM_OWNER_CHAT_ID`: owner chat ID for Telegram notifications. Use a real numeric Telegram chat ID only in local `.env`.
+- `KANBOARD_API_TOKEN`: documented for clarity; the compose stack currently pins the local development Kanboard JSON-RPC token to `local-development-token` for service-to-service consistency.
+- `EMAIL_DELIVERY_MODE`: `off` by default; set to `mailpit` to deliver queued outbox items to the local Mailpit SMTP capture server.
 - `TRAEFIK_TLS_PORT`: local HTTPS port, default `8443`.
 - `*_HOST`: local hostnames used by Traefik routers.
 
@@ -360,7 +422,9 @@ Recruiting logic is split intentionally:
 - The Python orchestrator handles deterministic workflow steps, retries, and integrations.
 - nullclaw/openclaw is used through mounted workspace skills under `nullclaw-data/workspace/skills/`; bot source code is not modified.
 - Streamlit reads orchestrator state and links back to the source-of-truth services.
-- The orchestrator exposes a read-only internal status API on `recruiter-orchestrator:9102` for nullclaw and diagnostics.
+- The orchestrator exposes an internal API on `recruiter-orchestrator:9102` for status reads and deterministic command requests.
+- Kanboard task column `Bot intake` is a trigger: the orchestrator queues and processes `screening/send` for that candidate.
+- Command history is persisted in `state/commands.json`; email drafts and delivery state are persisted in `state/email_outbox.json`.
 
 The current dashboard iteration is read-only. Manual actions such as retry, advance, and reject are planned but intentionally disabled in the UI for now.
 
@@ -379,8 +443,10 @@ Useful smoke checks after seeding:
 ```sh
 docker compose exec kanboard php -r '$db=new PDO("sqlite:/var/www/app/data/db.sqlite"); echo "tasks\t".$db->query("select count(*) from tasks")->fetchColumn()."\n";'
 docker compose exec kanboard php -r '$db=new PDO("sqlite:/var/www/app/data/db.sqlite"); echo "seed_comments\t".$db->query("select count(*) from comments where comment like \"## Candidate CV%\"")->fetchColumn()."\n";'
-docker compose exec nullclaw sh -lc 'curl -fsS http://recruiter-orchestrator:9102/summary'
-docker compose exec nullclaw sh -lc 'curl -fsS "http://recruiter-orchestrator:9102/candidate?query=Nikita"'
+docker compose exec nullclaw sh -lc 'aurecly-orchestrator-api GET /summary'
+docker compose exec nullclaw sh -lc 'aurecly-orchestrator-api GET "/candidate?query=Nikita"'
+docker compose exec nullclaw sh -lc 'aurecly-orchestrator-api POST "/commands/screening/send?query=Nikita"'
+docker compose exec nullclaw sh -lc 'aurecly-orchestrator-api GET /commands'
 ```
 
 Expected:
@@ -390,6 +456,7 @@ Expected:
 - Kanboard shows the HFT Go vacancy project under user `ilya`;
 - each candidate task has a detailed CV in the task description.
 - nullclaw can read the internal status API and receives `source: kanboard`.
+- command POST returns a stable command id and does not duplicate when repeated.
 - Grafana `Aurecly Overview` shows `5` candidates after Alloy has scraped the orchestrator metrics.
 
 ## Troubleshooting
@@ -443,7 +510,37 @@ Open Mailpit:
 https://mail.aurecly.localhost:8443
 ```
 
-Mailpit is a local SMTP/API capture tool, not a real inbox. The current orchestrator does not send email from `run_once()`; Mailpit will only show messages after an explicit email dispatcher or manual local delivery test sends messages to it.
+Mailpit is a local SMTP/API capture tool, not a real inbox. If a Kanboard card moved to `Screening sent` but Mailpit is empty, check the delivery mode first:
+
+```sh
+docker compose exec recruiter-orchestrator sh -lc 'printf "EMAIL_DELIVERY_MODE=%s\n" "$EMAIL_DELIVERY_MODE"'
+```
+
+If it prints `off`, the email was drafted but not delivered. Set this in local `.env`:
+
+```text
+EMAIL_DELIVERY_MODE=mailpit
+```
+
+Then recreate the orchestrator:
+
+```sh
+docker compose up -d --force-recreate recruiter-orchestrator
+```
+
+Inspect the outbox:
+
+```sh
+docker compose exec recruiter-orchestrator python -c 'import json; d=json.load(open("/app/state/email_outbox.json")); print([(i.get("id"), i.get("candidate"), i.get("state"), i.get("delivery_mode")) for i in d.get("items", [])])'
+```
+
+Inspect Mailpit through the internal API:
+
+```sh
+docker compose exec recruiter-orchestrator python -c 'import requests; d=requests.get("http://mailpit:8025/api/v1/messages", timeout=5).json(); print(d.get("total")); print([(m.get("To", [{}])[0].get("Address"), m.get("Subject")) for m in d.get("messages", [])[:5]])'
+```
+
+Expected in Mailpit mode: outbox state becomes `sent`, `delivery_mode` becomes `mailpit`, Mailpit has a captured message, and Kanboard gets a `## Email delivered` comment.
 
 ### Grafana Dashboard Is Empty
 
@@ -514,12 +611,12 @@ Expected:
 - config validation is `OK`;
 - status shows `Security: autonomy=full, workspace_only=yes`;
 - `scripts/nullclaw-entrypoint.sh` is mounted into the container;
-- `/nullclaw-data/runtime/config.json` includes the narrow `curl` allowlist.
+- `/nullclaw-data/runtime/config.json` includes the narrow `aurecly-orchestrator-api` allowlist.
 
 Then verify the exact read-only status call:
 
 ```sh
-docker compose exec nullclaw sh -lc 'curl -fsS http://recruiter-orchestrator:9102/summary'
+docker compose exec nullclaw sh -lc 'aurecly-orchestrator-api GET /summary'
 ```
 
 ## Security Notes

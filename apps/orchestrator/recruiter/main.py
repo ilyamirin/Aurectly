@@ -5,14 +5,18 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict
 
-from .clients import NullclawClient, TelegramNotifier
+from .api_server import start_api_server
+from .clients import MailpitClient, NullclawClient, TelegramNotifier, env_client
+from .commands import CommandQueue
 from .content import cv_screen_comment, rejection_email, screening_email
+from .email_outbox import EmailOutbox, dispatch_email_outbox
 from .heuristics import CandidateProfile, VacancyProfile, build_screening_questions, screen_cv
 from .notifications import initialize_notification_history, normalize_events, notify_new_events
 from .observability import log_event, metrics, setup_tracing, span, start_metrics_server
 from .pipeline import CandidateState
 from .state import StateStore
-from .status_api import start_status_api_server
+from .status_api import status_snapshot
+from .workflows import enqueue_bot_intake_commands, handle_candidate_retry, handle_screening_send
 
 
 def update_state_metrics(state: Dict[str, Any]) -> None:
@@ -39,6 +43,16 @@ def update_state_metrics(state: Dict[str, Any]) -> None:
     metrics.set("aurecly_candidates_rejected", rejected)
     for state_name, count in state_counts.items():
         metrics.set("aurecly_candidate_state", count, labels={"state": state_name})
+
+
+def update_kanboard_snapshot_metrics(snapshot: Dict[str, Any]) -> None:
+    candidates = snapshot.get("candidates", [])
+    metrics.set("aurecly_candidates_total", float(snapshot.get("total") or len(candidates)))
+    metrics.set("aurecly_candidates_active", float(snapshot.get("active") or 0))
+    metrics.set("aurecly_candidates_rejected", float(snapshot.get("rejected") or 0))
+    counts = snapshot.get("counts") or {}
+    for state_name in [item.value for item in CandidateState]:
+        metrics.set("aurecly_candidate_state", float(counts.get(state_name, 0)), labels={"state": state_name})
 
 
 def process_local_state(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -103,6 +117,40 @@ def process_local_state(state: Dict[str, Any]) -> Dict[str, Any]:
     return state if updated else state
 
 
+def _mailpit_client_from_env() -> MailpitClient | None:
+    if not (os.environ.get("MAILPIT_API_URL") and os.environ.get("MAILPIT_SMTP_HOST")):
+        return None
+    return MailpitClient(
+        os.environ["MAILPIT_API_URL"],
+        os.environ["MAILPIT_SMTP_HOST"],
+        int(os.environ.get("MAILPIT_SMTP_PORT", "1025")),
+    )
+
+
+def process_queued_commands(queue: CommandQueue, outbox: EmailOutbox, state: Dict[str, Any]) -> None:
+    client = env_client()
+    for pending in queue.queued():
+        command = queue.claim(str(pending["id"]))
+        if command is None:
+            continue
+        try:
+            with span("orchestrator.command", command_id=command["id"], command_type=command["type"]):
+                log_event("command_started", command_id=command["id"], command_type=command["type"], task_id=command.get("task_id"))
+                if command["type"] == "screening/send":
+                    result = handle_screening_send(command, client, outbox, state)
+                elif command["type"] == "candidate/retry":
+                    result = handle_candidate_retry(command, queue, client, outbox, state)
+                else:
+                    result = {"skipped": True, "reason": f"unsupported command type: {command['type']}"}
+            if result.get("skipped"):
+                queue.fail(command["id"], str(result.get("reason") or "command skipped"), status="skipped")
+            else:
+                queue.complete(command["id"], result)
+        except Exception as exc:
+            metrics.inc("aurecly_orchestrator_errors_total", labels={"stage": "command"})
+            queue.fail(command["id"], str(exc), status="failed")
+
+
 def run_once() -> None:
     started = time.time()
     metrics.inc("aurecly_pipeline_runs_total")
@@ -115,7 +163,25 @@ def run_once() -> None:
             seed_local_state(os.environ.get("STATE_DIR", "/app/state"), load_candidates(os.environ.get("CANDIDATES_FILE", "/app/seed_data/candidates.json")))
             state = store.load()
         initialize_notification_history(state)
-        state = process_local_state(state)
+        if os.environ.get("KANBOARD_URL") and os.environ.get("KANBOARD_API_TOKEN"):
+            client = env_client()
+            try:
+                snapshot = status_snapshot(lambda: client, os.environ.get("STATE_DIR", "/app/state"))
+                update_kanboard_snapshot_metrics(snapshot)
+                state["kanboard_snapshot"] = snapshot
+                queue = CommandQueue(os.environ.get("STATE_DIR", "/app/state"))
+                outbox = EmailOutbox(os.environ.get("STATE_DIR", "/app/state"))
+                enqueue_bot_intake_commands(queue, client)
+                process_queued_commands(queue, outbox, state)
+                dispatch_email_outbox(outbox, os.environ.get("EMAIL_DELIVERY_MODE", "off"), _mailpit_client_from_env(), client)
+                queue.update_depth_metrics()
+                outbox.update_metrics(os.environ.get("EMAIL_DELIVERY_MODE", "off"))
+            except Exception as exc:
+                metrics.inc("aurecly_orchestrator_errors_total", labels={"stage": "kanboard_workflow"})
+                log_event("kanboard_workflow_error", level="error", error=str(exc))
+        else:
+            state = process_local_state(state)
+        state["events"] = normalize_events(state.get("events", []))
         notify_new_events(state, TelegramNotifier(os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_OWNER_CHAT_ID", "")))
         store.save(state)
     metrics.set("aurecly_pipeline_last_run_timestamp_seconds", time.time())
@@ -126,7 +192,7 @@ def run_once() -> None:
 def main() -> None:
     setup_tracing("recruiter-orchestrator")
     start_metrics_server(int(os.environ.get("ORCHESTRATOR_METRICS_PORT", "9100")))
-    start_status_api_server(int(os.environ.get("ORCHESTRATOR_STATUS_PORT", "9102")))
+    start_api_server(int(os.environ.get("ORCHESTRATOR_STATUS_PORT", "9102")))
     interval = int(os.environ.get("ORCHESTRATOR_INTERVAL_SECONDS", "30"))
     while True:
         try:

@@ -47,12 +47,12 @@ about candidates, pipeline status, vacancy status, task state, who was rejected,
 who is active, or a named candidate, read the internal status API before
 answering.
 
-Use the internal status API at `http://recruiter-orchestrator:9102`.
+Use the internal status helper command `aurecly-orchestrator-api`.
 The available read-only calls are:
 
-- `curl -sS http://recruiter-orchestrator:9102/summary` for vacancy-level counts and columns.
-- `curl -sS http://recruiter-orchestrator:9102/candidates` for the candidate table.
-- `curl -sS 'http://recruiter-orchestrator:9102/candidate?query=<url-encoded-name-or-email>'` for one candidate.
+- `aurecly-orchestrator-api GET /summary` for vacancy-level counts and columns.
+- `aurecly-orchestrator-api GET /candidates` for the candidate table.
+- `aurecly-orchestrator-api GET '/candidate?query=<url-encoded-name-or-email>'` for one candidate.
 
 Answer conversationally in Russian by default. Summarize the returned JSON in
 plain language and do not paste raw JSON unless the user explicitly asks for it.
@@ -61,6 +61,26 @@ cannot be read right now and do not invent candidate states.
 
 Status queries are read-only. Do not advance, reject, retry, edit, or comment on
 Kanboard tasks from Telegram in this iteration.
+
+## Orchestrator Commands
+
+The Python orchestrator owns all side effects. When the user asks to send
+screening, retry a candidate, or otherwise change pipeline state, do not write to
+Kanboard directly. Call the internal command API and then summarize the command
+status.
+
+Before sending a command, read the candidate through the status API and confirm
+that the user named the intended candidate. The command API is:
+
+- `aurecly-orchestrator-api POST '/commands/screening/send?query=<url-encoded-name-or-email-or-task-id>'`
+- `aurecly-orchestrator-api POST '/commands/candidate/retry?query=<url-encoded-name-or-email-or-task-id>'`
+- `aurecly-orchestrator-api GET /commands`
+- `aurecly-orchestrator-api GET /commands/<command-id>`
+
+After POST, tell the user the command id and status. If the command is queued,
+explain that the orchestrator will process it deterministically. If the command
+is skipped or failed, report the returned reason without inventing extra detail.
+Do not call reserved endpoints for `advance` or `reject` yet.
 
 ## Decision Rules
 
