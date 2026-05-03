@@ -15,7 +15,9 @@ class NullclawComposeConfigTest(unittest.TestCase):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")
         nullclaw_block = compose.split("  nullclaw:", 1)[1].split("  grafana:", 1)[0]
 
-        self.assertIn("AURECLY_RECRUITER_DAEMON: ${AURECLY_RECRUITER_DAEMON:-1}", nullclaw_block)
+        self.assertIn("AURECLY_RECRUITER_DAEMON: ${AURECLY_RECRUITER_DAEMON:-0}", nullclaw_block)
+        self.assertIn("AURECLY_RECRUITER_CRON: ${AURECLY_RECRUITER_CRON:-1}", nullclaw_block)
+        self.assertIn('AURECLY_RECRUITER_CRON_EXPRESSION: "${AURECLY_RECRUITER_CRON_EXPRESSION:-*/1 * * * *}"', nullclaw_block)
         self.assertIn("AURECLY_RECRUITER_METRICS_PORT: 9100", nullclaw_block)
         self.assertIn("EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-mailpit}", nullclaw_block)
         self.assertIn("MAILPIT_API_URL: http://mailpit:8025", nullclaw_block)
@@ -147,6 +149,8 @@ class NullclawComposeConfigTest(unittest.TestCase):
 
         self.assertIn("which aurecly-recruiter", skill)
         self.assertIn("aurecly-recruiter summary", skill)
+        self.assertIn("aurecly-recruiter next-action --json", skill)
+        self.assertIn("aurecly-recruiter apply-artifact", skill)
         self.assertIn("aurecly-recruiter tick --once", skill)
         self.assertIn("`command -v`", skill)
         self.assertIn("Do not use `cd`", skill)
@@ -156,7 +160,7 @@ class NullclawComposeConfigTest(unittest.TestCase):
     def test_recruiter_wrapper_survives_nullclaw_sanitized_shell_env(self) -> None:
         wrapper = Path("scripts/aurecly-recruiter.sh").read_text(encoding="utf-8")
 
-        self.assertIn('export PYTHONPATH="/app/apps/recruiter_bot${PYTHONPATH:+:$PYTHONPATH}"', wrapper)
+        self.assertIn('export PYTHONPATH="/app/apps/aurecly_recruiter_tools${PYTHONPATH:+:$PYTHONPATH}"', wrapper)
         self.assertIn('export KANBOARD_URL="${KANBOARD_URL:-http://kanboard/jsonrpc.php}"', wrapper)
         self.assertIn('default_kanboard_auth="local-development-token"', wrapper)
         self.assertIn('export KANBOARD_API_TOKEN="${KANBOARD_API_TOKEN:-$default_kanboard_auth}"', wrapper)
@@ -164,6 +168,15 @@ class NullclawComposeConfigTest(unittest.TestCase):
         self.assertIn('export STATE_DIR="${STATE_DIR:-/app/state}"', wrapper)
         self.assertIn('export ASSIGNMENTS_DIR="${ASSIGNMENTS_DIR:-/app/assignments}"', wrapper)
         self.assertIn('export EMAIL_DELIVERY_MODE="${EMAIL_DELIVERY_MODE:-mailpit}"', wrapper)
+
+    def test_nullclaw_entrypoint_bootstraps_agent_cron_not_python_daemon_by_default(self) -> None:
+        entrypoint = Path("scripts/nullclaw-entrypoint.sh").read_text(encoding="utf-8")
+
+        self.assertIn("nullclaw cron add-agent", entrypoint)
+        self.assertIn("Run one Aurecly recruiter cycle", entrypoint)
+        self.assertIn('${AURECLY_RECRUITER_DAEMON:-0}', entrypoint)
+        self.assertIn("python3 -m aurecly_recruiter_tools.daemon", entrypoint)
+        self.assertNotIn("python3 -m recruiter_bot.daemon", entrypoint)
 
 
 if __name__ == "__main__":

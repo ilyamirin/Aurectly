@@ -7,10 +7,10 @@ RUN apk add --no-cache ca-certificates curl go python3 py3-pip tzdata
 
 WORKDIR /app
 
-COPY apps/recruiter_bot/requirements.txt /tmp/recruiter_bot_requirements.txt
-RUN pip install --break-system-packages --no-cache-dir -r /tmp/recruiter_bot_requirements.txt
+COPY apps/aurecly_recruiter_tools/requirements.txt /tmp/aurecly_recruiter_tools_requirements.txt
+RUN pip install --break-system-packages --no-cache-dir -r /tmp/aurecly_recruiter_tools_requirements.txt
 
-COPY apps/recruiter_bot /app/apps/recruiter_bot
+COPY apps/aurecly_recruiter_tools /app/apps/aurecly_recruiter_tools
 COPY assignments /app/assignments
 COPY seed_data /app/seed_data
 COPY scripts/aurecly-recruiter.sh /usr/local/bin/aurecly-recruiter
@@ -19,7 +19,7 @@ RUN chmod +x /usr/local/bin/aurecly-recruiter \
     && mkdir -p /app/state /app/submissions \
     && chown -R 65534:65534 /app/state /app/submissions
 
-ENV PYTHONPATH=/app/apps/recruiter_bot
+ENV PYTHONPATH=/app/apps/aurecly_recruiter_tools
 ENV ASSIGNMENTS_DIR=/app/assignments
 ENV STATE_DIR=/app/state
 

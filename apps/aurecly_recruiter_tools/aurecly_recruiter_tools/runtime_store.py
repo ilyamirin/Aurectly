@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional, Union
+import shutil
 
 
 def utc_now() -> str:
@@ -17,7 +18,10 @@ class RuntimeStore:
     def __init__(self, state_dir: Union[str, Path]) -> None:
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        self.path = self.state_dir / "aurecly_recruiter_bot.db"
+        self.path = self.state_dir / "aurecly_recruiter_tools.db"
+        legacy_path = self.state_dir / "aurecly_recruiter_bot.db"
+        if legacy_path.exists() and not self.path.exists():
+            shutil.copy2(legacy_path, self.path)
         self._migrate()
 
     @contextmanager

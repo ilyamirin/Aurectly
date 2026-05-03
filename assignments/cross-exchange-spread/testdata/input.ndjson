@@ -1,0 +1,4 @@
+{"exchange":"binance","symbol":"BTC-USDT","bid":100.0,"ask":100.2}
+{"exchange":"kraken","symbol":"BTC-USDT","bid":100.7,"ask":100.9}
+{"exchange":"coinbase","symbol":"ETH-USDT","bid":50.0,"ask":50.1}
+{"exchange":"kraken","symbol":"ETH-USDT","bid":50.6,"ask":50.8}

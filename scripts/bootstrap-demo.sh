@@ -19,14 +19,14 @@ until docker compose exec -T nullclaw aurecly-recruiter runtime-counts >/dev/nul
 done
 
 echo "Running non-destructive bootstrap seed..."
-docker compose exec -T nullclaw python3 -m recruiter_bot.seed --mode bootstrap
+docker compose exec -T nullclaw python3 -m aurecly_recruiter_tools.seed --mode bootstrap
 
 echo "Verifying Kanboard demo data..."
 docker compose exec -T kanboard php -r '$db=new PDO("sqlite:/var/www/app/data/db.sqlite"); $tasks=(int)$db->query("select count(*) from tasks")->fetchColumn(); if ($tasks < 5) { fwrite(STDERR, "expected at least 5 tasks, got $tasks\n"); exit(1); } echo "tasks\t$tasks\n";'
 docker compose exec -T kanboard php -r '$db=new PDO("sqlite:/var/www/app/data/db.sqlite"); $comments=(int)$db->query("select count(*) from comments where comment like \"## Candidate CV%\"")->fetchColumn(); if ($comments !== 0) { fwrite(STDERR, "seed CV comments remain: $comments\n"); exit(1); } echo "seed_comments\t$comments\n";'
 
-echo "Verifying recruiter tick..."
-docker compose exec -T nullclaw aurecly-recruiter tick --once
+echo "Verifying recruiter pending-action protocol..."
+docker compose exec -T nullclaw aurecly-recruiter next-action --json
 
 echo "Verifying Radicale demo calendar..."
 docker compose exec -T nullclaw python3 -c 'import os, requests; base=os.environ["RADICALE_URL"].rstrip("/"); auth=(os.environ["RADICALE_USERNAME"], os.environ["RADICALE_PASSWORD"]); names=["team-availability-20260505T100000Z.ics","team-availability-20260506T130000Z.ics"]; [requests.get(f"{base}/{auth[0]}/aurecly-demo/{name}", auth=auth, timeout=5).raise_for_status() for name in names]; print("radicale_events", len(names))'

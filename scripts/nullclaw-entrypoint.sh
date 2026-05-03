@@ -119,9 +119,16 @@ if [ "$#" -eq 0 ]; then
   set -- gateway --host :: --port "$gateway_port"
 fi
 
+recruiter_cron_prompt="${AURECLY_RECRUITER_CRON_PROMPT:-Run one Aurecly recruiter cycle. Use the recruiter skill protocol: call aurecly-recruiter next-action --json, generate the required strict JSON artifact if an action is pending, apply it with aurecly-recruiter apply-artifact, repeat up to 3 actions, then summarize.}"
+if [ "${AURECLY_RECRUITER_CRON:-1}" = "1" ]; then
+  if ! nullclaw cron list --json 2>/dev/null | grep -F "Run one Aurecly recruiter cycle" >/dev/null 2>&1; then
+    nullclaw cron add-agent "${AURECLY_RECRUITER_CRON_EXPRESSION:-*/1 * * * *}" "$recruiter_cron_prompt" --session-target isolated >/dev/null 2>&1 || true
+  fi
+fi
+
 daemon_pid=""
 if [ "${AURECLY_RECRUITER_DAEMON:-0}" = "1" ]; then
-  python3 -m recruiter_bot.daemon &
+  python3 -m aurecly_recruiter_tools.daemon &
   daemon_pid="$!"
 fi
 

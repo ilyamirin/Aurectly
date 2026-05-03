@@ -20,7 +20,7 @@ User-facing services are routed through Traefik and protected by Authelia SSO:
 
 Internal/runtime services:
 
-- `nullclaw`: Telegram/chat gateway, recruiter daemon, recruiter CLI, metrics endpoint, Mailpit polling, Kanboard writes, and Go homework evaluation.
+- `nullclaw`: Telegram/chat gateway, scheduled recruiter agent, recruiter CLI tools, metrics endpoint, Mailpit polling, Kanboard writes, and Go homework evaluation.
 - `alloy`: Docker log collection, OTLP receiver, Prometheus scraping, and forwarding to Loki/Mimir/Tempo.
 - `mimir`, `loki`, `tempo`: metrics, logs, and traces storage.
 
@@ -36,7 +36,7 @@ Compose bind mounts preserve state across container restart/recreate:
 - `data/mimir`, `data/loki`, `data/tempo`, `data/alloy`: observability state.
 - `data/radicale`: CalDAV collections.
 - `data/authelia`: Authelia local storage.
-- `state/aurecly_recruiter_bot.db`: recruiter runtime SQLite state.
+- `state/aurecly_recruiter_tools.db`: recruiter runtime SQLite state.
 - `nullclaw-data/runtime`: generated nullclaw runtime config and nullclaw runtime files.
 - `submissions`: local homework/submission artifacts when present.
 
@@ -48,7 +48,7 @@ Kanboard remains canonical for candidate state and process history. SQLite runti
 - job/run metadata;
 - durable processed-mail counters exposed as metrics.
 
-If `state/aurecly_recruiter_bot.db` is deleted, Kanboard tasks and Mailpit messages still preserve the main candidate history, but idempotency/runtime cursors are reset.
+If `state/aurecly_recruiter_tools.db` is deleted, Kanboard tasks and Mailpit messages still preserve the main candidate history, but idempotency/runtime cursors are reset.
 
 ## Prerequisites
 
@@ -84,7 +84,9 @@ Important variables:
 - `TELEGRAM_OWNER_CHAT_ID`: allowlisted Telegram owner id.
 - `NULLCLAW_MODEL`: defaults to `openrouter/qwen/qwen3.6-plus`.
 - `EMAIL_DELIVERY_MODE`: `mailpit` by default in compose; `off` suppresses SMTP delivery; `live` is reserved and not implemented.
-- `AURECLY_RECRUITER_INTERVAL_SECONDS`: daemon tick interval, default `30`.
+- `AURECLY_RECRUITER_CRON`: enables the nullclaw scheduled recruiter agent, default `1`.
+- `AURECLY_RECRUITER_CRON_EXPRESSION`: cron schedule for the recruiter agent, default every minute.
+- `AURECLY_RECRUITER_DAEMON`: legacy Python daemon switch, default `0`.
 
 Do not commit `.env`. The hook blocks staged env files and likely secrets.
 
@@ -121,14 +123,14 @@ This script:
 - ensures the recruiting pipeline columns exist and are ordered;
 - seeds Radicale demo availability;
 - verifies Grafana dashboard provisioning;
-- runs one recruiter tick.
+- verifies that the recruiter tool layer can report pending work.
 
 Manual equivalent:
 
 ```bash
 docker compose up -d --build
-docker compose exec nullclaw python3 -m recruiter_bot.seed --mode bootstrap
-docker compose exec nullclaw aurecly-recruiter tick --once
+docker compose exec nullclaw python3 -m aurecly_recruiter_tools.seed --mode bootstrap
+docker compose exec nullclaw aurecly-recruiter next-action --json
 ```
 
 Bootstrap is non-destructive. It creates missing demo data and updates seeded task descriptions, but it does not move existing candidates back to the first column and does not delete process comments.
@@ -202,7 +204,7 @@ Seeded Go assignments:
 
 ## Recruiter Pipeline
 
-The recruiter daemon runs inside `nullclaw` when `AURECLY_RECRUITER_DAEMON=1`. It polls Kanboard and Mailpit every `AURECLY_RECRUITER_INTERVAL_SECONDS`.
+Nullclaw is the only recruiter bot. On startup it registers a scheduled agent prompt, `Run one Aurecly recruiter cycle`, when `AURECLY_RECRUITER_CRON=1`. The Python package `aurecly_recruiter_tools` is a deterministic tool layer: it never calls an LLM provider and never makes recruiter judgments by itself.
 
 Current behavior:
 
@@ -212,25 +214,25 @@ Current behavior:
    - Move a task to `Bot intake` to start automated CV screening.
 
 2. `Bot intake`
-   - The bot reads the Kanboard task description as the candidate CV.
-   - It scores the CV with deterministic recruiter heuristics.
-   - Reject path: writes `## Bot CV screen`, sends a polite rejection email when delivery is enabled, and moves to `CV rejected`.
-   - Advance path: generates screening questions, writes `## Bot CV screen` plus `## Screening questions`, sends a screening email, writes `## Email delivered`, and moves to `Screening sent`.
+   - `aurecly-recruiter next-action --json` returns a `cv_screen` action with the CV, vacancy, assignment allowlist, run id and required JSON schema.
+   - Nullclaw generates the CV score, decision, screening questions and email text from the recruiter skill prompts.
+   - `aurecly-recruiter apply-artifact` validates that artifact, writes `## Bot CV screen`, sends screening or rejection email when delivery is enabled, and moves the task.
    - If a human later moves the task back to `Bot intake`, the runtime creates a new CV-screen run keyed by task move timestamp plus CV description hash. This allows intentional reprocessing without duplicating the same run.
 
 3. `Screening sent`
-   - The bot polls Mailpit for candidate replies.
+   - The tool layer polls Mailpit for candidate replies.
    - Replies are matched by `[AUR-TASK-<id>]` in the subject or `X-Aurecly-Task-ID`.
-   - It parses numbered answers, writes `## Candidate screening answers`, moves to `Screening answered`, evaluates answers, and writes `## Bot screening evaluation`.
-   - Advance path sends a coding assignment and moves to `Test sent`.
+   - Nullclaw parses and evaluates replies as a strict JSON artifact.
+   - The tool layer writes `## Candidate screening answers`, moves to `Screening answered`, writes `## Bot screening evaluation`, validates assignment slugs, sends a coding assignment and moves to `Test sent` when the artifact advances.
    - Reject path moves to `Screening rejected`.
    - Manual-review decisions stay in the current post-answer state for human handling.
 
 4. `Test sent`
-   - The bot polls Mailpit for homework replies.
+   - The tool layer polls Mailpit for homework replies.
    - Candidate submissions must include fenced `go.mod` and `.go` files.
    - The runtime copies assignment tests into a temp workspace and runs `go test ./...` inside the nullclaw container.
-   - It writes `## Homework submission received` and `## Homework test result`.
+   - Nullclaw reviews the deterministic test result as a strict JSON artifact.
+   - The tool layer writes `## Homework submission received` and `## Homework test result`.
    - Passing submissions move to `Final interview`; failing submissions move to `Test rejected`.
 
 Interview scheduling through Radicale is seeded but not fully automated yet.
@@ -326,26 +328,27 @@ Dashboard PromQL is scoped to `job="nullclaw-recruiter"` so old historical `recr
 1. Open Kanboard and confirm the project exists.
 2. Open one candidate task and confirm the full CV is in the task body.
 3. Move a candidate from `CV received` to `Bot intake`.
-4. Wait for the daemon tick or run:
+4. Wait for the nullclaw scheduled recruiter agent, or ask the bot to run one recruiter cycle.
+   For deterministic inspection, run:
 
    ```bash
-   docker compose exec nullclaw aurecly-recruiter tick --once
+   docker compose exec nullclaw aurecly-recruiter next-action --json
    ```
 
 5. Confirm Kanboard now has bot comments and the task moved to `Screening sent` or `CV rejected`.
 6. Open Mailpit and confirm the screening/rejection email exists when `EMAIL_DELIVERY_MODE=mailpit`.
 7. Reply to a screening email in Mailpit, preserving `[AUR-TASK-<id>]`.
-8. Run another tick and confirm the task reaches `Screening answered` and then `Test sent` for an advancing candidate.
+8. Run another recruiter cycle and confirm the task reaches `Screening answered` and then `Test sent` for an advancing candidate.
 9. Reply to the assignment email with fenced Go files.
-10. Run another tick and confirm the task reaches `Final interview` or `Test rejected`.
+10. Run another recruiter cycle and confirm the task reaches `Final interview` or `Test rejected`.
 11. Open Grafana and confirm candidate counts, processed mail, policy decisions, logs, and metrics update.
 
 ## CLI Reference
 
-Run one cycle:
+Inspect one pending action:
 
 ```bash
-docker compose exec nullclaw aurecly-recruiter tick --once
+docker compose exec nullclaw aurecly-recruiter next-action --json
 ```
 
 Show Kanboard summary:
@@ -366,6 +369,12 @@ Show runtime table counts:
 docker compose exec nullclaw aurecly-recruiter runtime-counts
 ```
 
+Compatibility tick command:
+
+```bash
+docker compose exec nullclaw aurecly-recruiter tick --once
+```
+
 Clear runtime SQLite tables only:
 
 ```bash
@@ -375,13 +384,13 @@ docker compose exec nullclaw aurecly-recruiter reset-runtime
 Run bootstrap seed:
 
 ```bash
-docker compose exec nullclaw python3 -m recruiter_bot.seed --mode bootstrap
+docker compose exec nullclaw python3 -m aurecly_recruiter_tools.seed --mode bootstrap
 ```
 
 Run destructive reset seed:
 
 ```bash
-docker compose exec nullclaw python3 -m recruiter_bot.seed --mode reset-demo --clear-mailpit
+docker compose exec nullclaw python3 -m aurecly_recruiter_tools.seed --mode reset-demo --clear-mailpit
 ```
 
 ## Testing
@@ -389,7 +398,7 @@ docker compose exec nullclaw python3 -m recruiter_bot.seed --mode reset-demo --c
 Unit/config tests:
 
 ```bash
-PYTHONPATH=apps/recruiter_bot PYTHONPYCACHEPREFIX=/private/tmp/pycache python3 -m unittest discover -s apps/recruiter_bot/tests -v
+PYTHONPATH=apps/aurecly_recruiter_tools PYTHONPYCACHEPREFIX=/private/tmp/pycache python3 -m unittest discover -s apps/aurecly_recruiter_tools/tests -v
 ```
 
 Compose validation:
@@ -425,7 +434,7 @@ scripts/local_smoke.sh
 
 ## Repository Layout
 
-- `apps/recruiter_bot/`: recruiter CLI, daemon, runtime, tests, Kanboard/Mailpit clients, homework evaluation.
+- `apps/aurecly_recruiter_tools/`: deterministic recruiter CLI tools, runtime tests, Kanboard/Mailpit clients, artifact validation, SQLite memory, and homework evaluation.
 - `assignments/`: seeded Go homework assignments and tests.
 - `configs/`: service configuration for Traefik, Authelia, Kanboard, Grafana, Alloy, Loki, Mimir, Tempo, and Radicale.
 - `docker/`: nullclaw image wrapper.

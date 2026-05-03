@@ -1,0 +1,3 @@
+symbol,buy_exchange,sell_exchange,spread
+BTC-USDT,binance,kraken,0.50
+ETH-USDT,coinbase,kraken,0.50

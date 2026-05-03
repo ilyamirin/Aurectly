@@ -45,6 +45,9 @@ def evaluate_homework_submission(body: str, assignment_slug: str, assignments_di
             target.write_text(content, encoding="utf-8")
         for test_file in assignment_dir.glob("*_test.go"):
             shutil.copy(test_file, workspace / test_file.name)
+        testdata = assignment_dir / "testdata"
+        if testdata.exists():
+            shutil.copytree(testdata, workspace / "testdata")
         try:
             result = subprocess.run(
                 ["go", "test", "./..."],

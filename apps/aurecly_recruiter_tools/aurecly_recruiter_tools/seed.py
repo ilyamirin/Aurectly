@@ -8,7 +8,7 @@ from pathlib import Path
 import requests
 
 from .clients import KanboardClient, KanboardError
-from .heuristics import CandidateProfile, VacancyProfile
+from .models import CandidateProfile, VacancyProfile
 from .pipeline import CandidateState
 from .runtime_store import RuntimeStore
 

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-export PYTHONPATH="/app/apps/recruiter_bot${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="/app/apps/aurecly_recruiter_tools${PYTHONPATH:+:$PYTHONPATH}"
 export KANBOARD_URL="${KANBOARD_URL:-http://kanboard/jsonrpc.php}"
 default_kanboard_auth="local-development-token"
 export KANBOARD_API_TOKEN="${KANBOARD_API_TOKEN:-$default_kanboard_auth}"
@@ -12,4 +12,4 @@ export STATE_DIR="${STATE_DIR:-/app/state}"
 export ASSIGNMENTS_DIR="${ASSIGNMENTS_DIR:-/app/assignments}"
 export EMAIL_DELIVERY_MODE="${EMAIL_DELIVERY_MODE:-mailpit}"
 
-exec python3 -m recruiter_bot.cli "$@"
+exec python3 -m aurecly_recruiter_tools.cli "$@"

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import List
 
-from .heuristics import Assignment, CandidateProfile, ScreeningQuestion, ScreeningResult, VacancyProfile
+from .models import Assignment, CandidateProfile, ScreeningQuestion, ScreeningResult, VacancyProfile
 
 
 def cv_screen_comment(candidate: CandidateProfile, result: ScreeningResult) -> str:
@@ -63,4 +63,3 @@ def assignment_email(candidate: CandidateProfile, vacancy: VacancyProfile, task_
 
 def email_delivered_comment(subject: str, provider: str = "Mailpit") -> str:
     return f"## Email delivered\n\nSubject: {subject}\n\nProvider: {provider}"
-

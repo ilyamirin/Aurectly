@@ -1,9 +1,10 @@
+import json
 import tempfile
 import unittest
 
-from recruiter_bot.pipeline import CandidateState
-from recruiter_bot.runtime import RecruiterRuntime
-from recruiter_bot.observability import metrics
+from aurecly_recruiter_tools.observability import metrics
+from aurecly_recruiter_tools.pipeline import CandidateState
+from aurecly_recruiter_tools.runtime import RecruiterRuntime
 
 
 class FakeKanboardClient:
@@ -176,112 +177,190 @@ func bestAsk(book map[float64]float64) string {
 """
 
 
+def cv_artifact(decision: str = "advance") -> dict:
+    return {
+        "decision": decision,
+        "score": 88,
+        "positive_signals": ["go", "market data", "pprof"],
+        "risks": ["needs exchange-specific screening"],
+        "missing_signals": [],
+        "questions": [
+            {"source": "vacancy", "question": "How would you keep a Go market-data service low-latency under bursty exchange traffic?"},
+            {"source": "vacancy", "question": "How would you detect and recover from gaps in a WebSocket order-book feed?"},
+            {"source": "cv", "question": "Your CV mentions pprof. Give an example of a production performance issue you diagnosed."},
+            {"source": "cv", "question": "Which delivery guarantees did your Kafka/Redpanda consumers rely on?"},
+            {"source": "vacancy", "question": "Which metrics would you expose for trading risk controls?"},
+        ],
+        "kanboard_comment": "Strong Go market-data profile. Proceed to screening.",
+        "email_subject": "Screening questions for Go Backend Developer - High-Frequency Crypto Trading",
+        "email_body": "Hi Nikita,\n\nPlease answer the five screening questions from the Kanboard comment.\n\nBest regards,\nAurecly Recruiting",
+    }
+
+
+def screening_artifact(assignment_slug: str = "orderbook-best-bid-ask") -> dict:
+    title = "Order Book Best Bid/Ask Aggregator" if assignment_slug == "orderbook-best-bid-ask" else "Cross-Exchange Spread Detector"
+    return {
+        "parsed": {
+            "is_candidate_reply": True,
+            "answers": [
+                {"question_index": 1, "answer": "I keep hot paths allocation-light, use bounded queues, profile with pprof.", "confidence": 0.95},
+                {"question_index": 2, "answer": "I detect sequence gaps, resync snapshots and replay buffered deltas.", "confidence": 0.95},
+                {"question_index": 3, "answer": "I expose latency, lag, reconnects, stale book age and traces.", "confidence": 0.95},
+                {"question_index": 4, "answer": "I use keyed partitions, idempotent consumers and explicit replay.", "confidence": 0.95},
+                {"question_index": 5, "answer": "I use SLO dashboards, race detector and benchmark regressions.", "confidence": 0.95},
+            ],
+            "missing_questions": [],
+            "ambiguities": [],
+            "red_flags": [],
+        },
+        "evaluation": {
+            "decision": "advance",
+            "score": 92,
+            "rationale": "Answers are specific, operational and match the role.",
+            "red_flags": [],
+        },
+        "assignment": {
+            "slug": assignment_slug,
+            "title": title,
+            "summary": "Implement the selected Go CLI.",
+            "rationale": "Matches the candidate's market-data background.",
+        },
+    }
+
+
+def homework_artifact(passed_recommendation: bool = True, score: int = 95) -> dict:
+    return {
+        "score": score,
+        "passed_recommendation": passed_recommendation,
+        "rationale": "Tests passed and the solution is straightforward.",
+        "strengths": ["clear implementation"],
+        "risks": [],
+    }
+
+
 class RecruiterPipelineE2ETest(unittest.TestCase):
     def test_cv_received_is_passive_until_manual_bot_intake(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
-            kanboard = FakeKanboardClient()
-            mailpit = FakeMailpitClient()
-            runtime = RecruiterRuntime(
-                state_dir=tmpdir,
-                kanboard=kanboard,
-                mailpit=mailpit,
-                assignments_dir="assignments",
-                email_delivery_mode="mailpit",
-                homework_evaluator=lambda body, slug, assignments_dir: {"passed": True, "score": 100, "output": "ok"},
-            )
+            runtime = RecruiterRuntime(tmpdir, FakeKanboardClient(), FakeMailpitClient(), assignments_dir="assignments")
 
-            runtime.tick_once()
+            action = runtime.next_action()
 
-            self.assertEqual(kanboard.column, CandidateState.CV_RECEIVED.value)
-            self.assertEqual(mailpit.messages, [])
-            self.assertEqual(kanboard.comments, [])
+            self.assertEqual(action, {"action": "none"})
 
-    def test_candidate_reaches_final_interview_from_email_replies(self) -> None:
+    def test_candidate_reaches_final_interview_from_bot_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             kanboard = FakeKanboardClient()
             kanboard.column = CandidateState.BOT_INTAKE.value
             mailpit = FakeMailpitClient()
             runtime = RecruiterRuntime(
-                state_dir=tmpdir,
-                kanboard=kanboard,
-                mailpit=mailpit,
+                tmpdir,
+                kanboard,
+                mailpit,
                 assignments_dir="assignments",
                 email_delivery_mode="mailpit",
                 homework_evaluator=lambda body, slug, assignments_dir: {"passed": True, "score": 100, "output": "ok"},
             )
 
-            runtime.tick_once()
+            action = runtime.next_action()
+            self.assertEqual(action["action"], "cv_screen")
+            runtime.apply_artifact(action["request_id"], json.dumps(cv_artifact()))
 
             self.assertEqual(kanboard.column, CandidateState.SCREENING_SENT.value)
             screening_subject = mailpit.messages[-1]["Subject"]
             self.assertIn("[AUR-TASK-11]", screening_subject)
 
-            mailpit.inject_candidate_reply(
-                f"Re: {screening_subject}",
-                (
-                    "1. I keep the hot path allocation-free, use bounded queues, batch writes and profile with pprof.\n"
-                    "2. I detect sequence gaps, pause publication, reload a fresh snapshot and replay buffered deltas.\n"
-                    "3. I expose feed lag, gap count, reconnects, stale book age, publish latency and trace slow paths.\n"
-                    "4. With Kafka/Redpanda I use keyed partitions, idempotent consumers and explicit replay tooling.\n"
-                    "5. I have owned Go services with race detector, benchmarks, incident reviews and on-call.\n"
-                ),
-            )
-
-            runtime.tick_once()
+            mailpit.inject_candidate_reply(f"Re: {screening_subject}", "strong answers")
+            action = runtime.next_action()
+            self.assertEqual(action["action"], "screening_reply")
+            runtime.apply_artifact(action["request_id"], json.dumps(screening_artifact()))
 
             self.assertEqual(kanboard.column, CandidateState.TEST_SENT.value)
-            self.assertTrue(any("## Bot screening evaluation" in item["comment"] for item in kanboard.comments))
             assignment_subject = mailpit.messages[-1]["Subject"]
             self.assertIn("[AUR-TASK-11]", assignment_subject)
 
             mailpit.inject_candidate_reply(f"Re: {assignment_subject}", PASSING_ORDERBOOK_SOLUTION)
-
-            runtime.tick_once()
+            action = runtime.next_action()
+            self.assertEqual(action["action"], "homework_reply")
+            runtime.apply_artifact(action["request_id"], json.dumps(homework_artifact()))
 
             self.assertEqual(kanboard.column, CandidateState.FINAL_INTERVIEW.value)
             self.assertTrue(any("## Homework test result" in item["comment"] for item in kanboard.comments))
             self.assertTrue(any("## Final interview decision" in item["comment"] for item in kanboard.comments))
 
-    def test_manual_return_to_bot_intake_creates_new_cv_screen_run(self) -> None:
+    def test_manual_return_to_bot_intake_creates_new_cv_screen_action(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             kanboard = FakeKanboardClient()
             kanboard.column = CandidateState.BOT_INTAKE.value
+            runtime = RecruiterRuntime(tmpdir, kanboard, FakeMailpitClient(), assignments_dir="assignments")
+
+            first = runtime.next_action()
+            runtime.apply_artifact(first["request_id"], json.dumps(cv_artifact()))
+            kanboard.move_task(7, 11, kanboard._column_id(CandidateState.BOT_INTAKE.value))
+            second = runtime.next_action()
+
+            self.assertEqual(second["action"], "cv_screen")
+            self.assertNotEqual(first["request_id"], second["request_id"])
+
+    def test_homework_uses_assignment_recorded_in_kanboard_comment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kanboard = FakeKanboardClient()
+            kanboard.column = CandidateState.TEST_SENT.value
+            kanboard.create_comment(11, "## Coding assignment sent\n\nAssignment: cross-exchange-spread\n\nSubject: Test assignment [AUR-TASK-11]")
+            mailpit = FakeMailpitClient()
+            slugs = []
+            runtime = RecruiterRuntime(
+                tmpdir,
+                kanboard,
+                mailpit,
+                assignments_dir="assignments",
+                homework_evaluator=lambda body, slug, assignments_dir: slugs.append(slug) or {"passed": True, "score": 100, "output": "ok"},
+            )
+            mailpit.inject_candidate_reply("Re: Test assignment [AUR-TASK-11]", PASSING_ORDERBOOK_SOLUTION)
+
+            action = runtime.next_action()
+
+            self.assertEqual(slugs, ["cross-exchange-spread"])
+            self.assertEqual(action["assignment"]["slug"], "cross-exchange-spread")
+
+    def test_failed_go_tests_cannot_be_overridden_by_positive_bot_review(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kanboard = FakeKanboardClient()
+            kanboard.column = CandidateState.TEST_SENT.value
+            kanboard.create_comment(11, "## Coding assignment sent\n\nAssignment: orderbook-best-bid-ask\n\nSubject: Test assignment [AUR-TASK-11]")
             mailpit = FakeMailpitClient()
             runtime = RecruiterRuntime(
-                state_dir=tmpdir,
-                kanboard=kanboard,
-                mailpit=mailpit,
+                tmpdir,
+                kanboard,
+                mailpit,
                 assignments_dir="assignments",
-                email_delivery_mode="mailpit",
-                homework_evaluator=lambda body, slug, assignments_dir: {"passed": True, "score": 100, "output": "ok"},
+                homework_evaluator=lambda body, slug, assignments_dir: {"passed": False, "score": 40, "output": "compile failed"},
             )
+            mailpit.inject_candidate_reply("Re: Test assignment [AUR-TASK-11]", "broken solution")
 
-            runtime.tick_once()
-            self.assertEqual(kanboard.column, CandidateState.SCREENING_SENT.value)
-            self.assertEqual(len(mailpit.messages), 1)
+            action = runtime.next_action()
+            runtime.apply_artifact(action["request_id"], json.dumps(homework_artifact(passed_recommendation=True, score=100)))
 
-            kanboard.move_task(7, 11, kanboard._column_id(CandidateState.BOT_INTAKE.value))
-            runtime.tick_once()
+            self.assertEqual(kanboard.column, CandidateState.TEST_REJECTED.value)
+            self.assertTrue(any("Score: **0/100**" in item["comment"] for item in kanboard.comments))
 
-            self.assertEqual(kanboard.column, CandidateState.SCREENING_SENT.value)
-            self.assertEqual(len(mailpit.messages), 2)
-            cv_comments = [item for item in kanboard.comments if item["comment"].startswith("## Bot CV screen")]
-            delivered_comments = [item for item in kanboard.comments if item["comment"].startswith("## Email delivered")]
-            self.assertEqual(len(cv_comments), 2)
-            self.assertEqual(len(delivered_comments), 2)
+    def test_invalid_artifact_creates_manual_review_comment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kanboard = FakeKanboardClient()
+            kanboard.column = CandidateState.BOT_INTAKE.value
+            runtime = RecruiterRuntime(tmpdir, kanboard, FakeMailpitClient(), assignments_dir="assignments")
+
+            action = runtime.next_action()
+            result = runtime.apply_artifact(action["request_id"], "not json")
+
+            self.assertFalse(result["applied"])
+            self.assertEqual(result["reason"], "artifact validation failed")
+            self.assertTrue(any("## Bot manual review required" in item["comment"] for item in kanboard.comments))
 
     def test_sync_metrics_exports_durable_mail_counts_from_store_and_mailpit(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             kanboard = FakeKanboardClient()
             mailpit = FakeMailpitClient()
-            runtime = RecruiterRuntime(
-                state_dir=tmpdir,
-                kanboard=kanboard,
-                mailpit=mailpit,
-                assignments_dir="assignments",
-                email_delivery_mode="mailpit",
-                homework_evaluator=lambda body, slug, assignments_dir: {"passed": True, "score": 100, "output": "ok"},
-            )
+            runtime = RecruiterRuntime(tmpdir, kanboard, mailpit, assignments_dir="assignments", email_delivery_mode="mailpit")
             runtime.store.mark_message_processed("out-1", "outbound")
             runtime.store.mark_message_processed("screen-1", "screening_reply", 11)
             runtime.store.mark_message_processed("home-1", "homework_reply", 11)

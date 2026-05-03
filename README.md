@@ -12,14 +12,14 @@ Kanboard is the source of truth:
 - CV/profile = Kanboard task description;
 - bot decisions and process history = Kanboard task comments.
 
-Nullclaw owns the recruiter runtime. It runs the Telegram/chat gateway, recruiter daemon, recruiter CLI, Mailpit polling, Kanboard writes, metrics endpoint, and Go homework evaluation. There is no separate `recruiter-orchestrator`, Streamlit dashboard, or external test-runner service in the current architecture.
+Nullclaw owns the recruiter runtime. It runs the Telegram/chat gateway and scheduled recruiter agent; `aurecly-recruiter` is only a deterministic tool layer for Kanboard, Mailpit, SQLite idempotency, metrics, and Go homework evaluation. There is no separate `recruiter-orchestrator`, Streamlit dashboard, or external test-runner service in the current architecture.
 
 For full architecture, pipeline, email flow, observability, security, and troubleshooting details, read [docs/README_DETAILED.md](docs/README_DETAILED.md). For third-party licenses and attribution, read [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).
 
 ## Services
 
 - `kanboard`: vacancy, candidates, state, comments.
-- `nullclaw`: recruiter bot/runtime, Telegram channel, CLI, daemon, metrics.
+- `nullclaw`: recruiter bot/runtime, Telegram channel, scheduled agent, CLI tools, metrics.
 - `mailpit`: local email capture and candidate reply testing.
 - `grafana`: operational dashboard.
 - `alloy`, `mimir`, `loki`, `tempo`: observability.
@@ -65,7 +65,7 @@ Start and seed the demo:
 scripts/bootstrap-demo.sh
 ```
 
-This starts the stack, seeds the Kanboard vacancy/candidates, seeds demo calendar slots, verifies Grafana provisioning, and runs one recruiter tick.
+This starts the stack, seeds the Kanboard vacancy/candidates, seeds demo calendar slots, verifies Grafana provisioning, and checks the recruiter tool layer.
 
 ## Local URLs
 
@@ -94,21 +94,22 @@ Grafana shows the recruiter runtime from an operations view: candidate counts, a
 
 After bootstrap, all seeded candidates start in `CV received`. This column is passive. To start automated processing, move a candidate task in Kanboard to `Bot intake`.
 
-The bot then:
+Nullclaw's recruiter skill then:
 
-1. screens the CV from the task description;
-2. writes Kanboard comments with the decision and generated questions;
-3. sends screening or rejection email through Mailpit when `EMAIL_DELIVERY_MODE=mailpit`;
-4. processes candidate replies from Mailpit by `[AUR-TASK-<id>]`;
-5. sends and evaluates Go homework;
-6. moves passing candidates to `Final interview`.
+1. asks `aurecly-recruiter next-action --json` what deterministic work is pending;
+2. generates a strict JSON artifact from its prompts and skill rules;
+3. applies it through `aurecly-recruiter apply-artifact`;
+4. sends screening/rejection/assignment email through Mailpit when `EMAIL_DELIVERY_MODE=mailpit`;
+5. processes candidate replies from Mailpit by `[AUR-TASK-<id>]`;
+6. evaluates Go homework with deterministic `go test` gates;
+7. moves passing candidates to `Final interview`.
 
 ## Useful Commands
 
-Run one recruiter cycle:
+Inspect the next pending recruiter action:
 
 ```bash
-docker compose exec nullclaw aurecly-recruiter tick --once
+docker compose exec nullclaw aurecly-recruiter next-action --json
 ```
 
 Show vacancy/candidate summary:
@@ -132,7 +133,7 @@ scripts/reset-demo.sh --yes-reset-demo
 Run tests:
 
 ```bash
-PYTHONPATH=apps/recruiter_bot PYTHONPYCACHEPREFIX=/private/tmp/pycache python3 -m unittest discover -s apps/recruiter_bot/tests -v
+PYTHONPATH=apps/aurecly_recruiter_tools PYTHONPYCACHEPREFIX=/private/tmp/pycache python3 -m unittest discover -s apps/aurecly_recruiter_tools/tests -v
 ```
 
 Validate Compose:

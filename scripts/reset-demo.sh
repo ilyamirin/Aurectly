@@ -13,7 +13,7 @@ cd "$ROOT_DIR"
 docker compose up -d --build nullclaw kanboard mailpit grafana radicale
 
 echo "Running destructive demo reset..."
-docker compose exec -T nullclaw python3 -m recruiter_bot.seed --mode reset-demo --clear-mailpit
+docker compose exec -T nullclaw python3 -m aurecly_recruiter_tools.seed --mode reset-demo --clear-mailpit
 
 echo "Verifying all seeded candidates are back at CV received..."
 docker compose exec -T kanboard php -r '$db=new PDO("sqlite:/var/www/app/data/db.sqlite"); $count=(int)$db->query("select count(*) from tasks t join columns c on c.id=t.column_id where c.title=\"CV received\"")->fetchColumn(); if ($count < 5) { fwrite(STDERR, "expected seeded candidates in CV received, got $count\n"); exit(1); } echo "cv_received\t$count\n";'
