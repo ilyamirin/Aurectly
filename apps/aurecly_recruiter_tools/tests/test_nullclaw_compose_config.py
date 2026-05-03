@@ -15,7 +15,8 @@ class NullclawComposeConfigTest(unittest.TestCase):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")
         nullclaw_block = compose.split("  nullclaw:", 1)[1].split("  grafana:", 1)[0]
 
-        self.assertIn("AURECLY_RECRUITER_DAEMON: ${AURECLY_RECRUITER_DAEMON:-0}", nullclaw_block)
+        self.assertNotIn("AURECLY_RECRUITER_DAEMON", nullclaw_block)
+        self.assertIn("AURECLY_RECRUITER_METRICS_DAEMON: ${AURECLY_RECRUITER_METRICS_DAEMON:-1}", nullclaw_block)
         self.assertIn("AURECLY_RECRUITER_CRON: ${AURECLY_RECRUITER_CRON:-1}", nullclaw_block)
         self.assertIn('AURECLY_RECRUITER_CRON_EXPRESSION: "${AURECLY_RECRUITER_CRON_EXPRESSION:-*/1 * * * *}"', nullclaw_block)
         self.assertIn("AURECLY_RECRUITER_METRICS_PORT: 9100", nullclaw_block)
@@ -169,13 +170,15 @@ class NullclawComposeConfigTest(unittest.TestCase):
         self.assertIn('export ASSIGNMENTS_DIR="${ASSIGNMENTS_DIR:-/app/assignments}"', wrapper)
         self.assertIn('export EMAIL_DELIVERY_MODE="${EMAIL_DELIVERY_MODE:-mailpit}"', wrapper)
 
-    def test_nullclaw_entrypoint_bootstraps_agent_cron_not_python_daemon_by_default(self) -> None:
+    def test_nullclaw_entrypoint_bootstraps_agent_cron_and_metrics_daemon_by_default(self) -> None:
         entrypoint = Path("scripts/nullclaw-entrypoint.sh").read_text(encoding="utf-8")
 
         self.assertIn("nullclaw cron add-agent", entrypoint)
         self.assertIn("Run one Aurecly recruiter cycle", entrypoint)
-        self.assertIn('${AURECLY_RECRUITER_DAEMON:-0}', entrypoint)
+        self.assertIn('${AURECLY_RECRUITER_METRICS_DAEMON:-1}', entrypoint)
+        self.assertIn("metrics_pid", entrypoint)
         self.assertIn("python3 -m aurecly_recruiter_tools.daemon", entrypoint)
+        self.assertNotIn('${AURECLY_RECRUITER_DAEMON:-0}', entrypoint)
         self.assertNotIn("python3 -m recruiter_bot.daemon", entrypoint)
 
 

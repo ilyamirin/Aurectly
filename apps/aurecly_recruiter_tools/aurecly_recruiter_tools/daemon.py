@@ -14,10 +14,10 @@ def main() -> None:
     interval = int(os.environ.get("AURECLY_RECRUITER_INTERVAL_SECONDS", "30"))
     while True:
         try:
-            runtime_from_env().tick_once()
+            runtime_from_env().sync_observability_once()
         except Exception as exc:
-            metrics.inc("aurecly_recruiter_errors_total", labels={"stage": "tick"})
-            log_event("recruiter_tick_failed", level="error", error=str(exc))
+            metrics.inc("aurecly_recruiter_errors_total", labels={"stage": "metrics_sync"})
+            log_event("recruiter_metrics_sync_failed", level="error", error=str(exc))
         time.sleep(interval)
 
 

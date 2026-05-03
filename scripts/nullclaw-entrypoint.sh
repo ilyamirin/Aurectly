@@ -126,15 +126,15 @@ if [ "${AURECLY_RECRUITER_CRON:-1}" = "1" ]; then
   fi
 fi
 
-daemon_pid=""
-if [ "${AURECLY_RECRUITER_DAEMON:-0}" = "1" ]; then
+metrics_pid=""
+if [ "${AURECLY_RECRUITER_METRICS_DAEMON:-1}" = "1" ]; then
   python3 -m aurecly_recruiter_tools.daemon &
-  daemon_pid="$!"
+  metrics_pid="$!"
 fi
 
 cleanup() {
-  if [ -n "$daemon_pid" ]; then
-    kill "$daemon_pid" 2>/dev/null || true
+  if [ -n "$metrics_pid" ]; then
+    kill "$metrics_pid" 2>/dev/null || true
   fi
 }
 trap cleanup INT TERM EXIT
