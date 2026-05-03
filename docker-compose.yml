@@ -56,7 +56,7 @@ services:
       - path: .env
         required: false
     environment:
-      KANBOARD_API_TOKEN: ${KANBOARD_API_TOKEN:-local-development-token}
+      KANBOARD_API_TOKEN: local-development-token
     volumes:
       - ./data/kanboard:/var/www/app/data
       - ./configs/kanboard/config.php:/var/www/app/config.php:ro
@@ -115,12 +115,16 @@ services:
       - path: .env
         required: false
     environment:
-      NULLCLAW_HOME: /nullclaw-data
+      NULLCLAW_HOME: /nullclaw-data/runtime
       NULLCLAW_WORKSPACE: /nullclaw-data/workspace
       NULLCLAW_GATEWAY_PORT: 3000
+      NULLCLAW_MODEL: ${NULLCLAW_MODEL:-openrouter/qwen/qwen3.6-plus}
+      KANBOARD_STATUS_URL: http://recruiter-orchestrator:9102
+    entrypoint: ["/usr/local/bin/aurecly-nullclaw-entrypoint.sh"]
     command: ["gateway", "--host", "::", "--port", "3000"]
     volumes:
       - ./nullclaw-data:/nullclaw-data
+      - ./scripts/nullclaw-entrypoint.sh:/usr/local/bin/aurecly-nullclaw-entrypoint.sh:ro
     restart: unless-stopped
     networks:
       - internal
@@ -134,7 +138,7 @@ services:
         required: false
     environment:
       KANBOARD_URL: http://kanboard/jsonrpc.php
-      KANBOARD_API_TOKEN: ${KANBOARD_API_TOKEN:-local-development-token}
+      KANBOARD_API_TOKEN: local-development-token
       MAILPIT_API_URL: http://mailpit:8025
       MAILPIT_SMTP_HOST: mailpit
       MAILPIT_SMTP_PORT: 1025
@@ -143,6 +147,7 @@ services:
       STATE_DIR: /app/state
       SUBMISSIONS_DIR: /app/submissions
       ORCHESTRATOR_METRICS_PORT: 9100
+      ORCHESTRATOR_STATUS_PORT: 9102
       OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
     volumes:
       - ./state:/app/state
@@ -167,7 +172,7 @@ services:
         required: false
     environment:
       KANBOARD_URL: http://kanboard/jsonrpc.php
-      KANBOARD_API_TOKEN: ${KANBOARD_API_TOKEN:-local-development-token}
+      KANBOARD_API_TOKEN: local-development-token
       MAILPIT_API_URL: http://mailpit:8025
       ORCHESTRATOR_STATE_DIR: /app/state
     volumes:

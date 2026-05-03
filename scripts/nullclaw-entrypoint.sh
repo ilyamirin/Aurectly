@@ -1,0 +1,108 @@
+#!/bin/sh
+set -eu
+
+require_env() {
+  name="$1"
+  eval "value=\${$name:-}"
+  if [ -z "$value" ]; then
+    echo "nullclaw-entrypoint: required environment variable is missing: $name" >&2
+    exit 1
+  fi
+}
+
+json_escape() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+require_env OPENROUTER_API_KEY
+require_env TELEGRAM_BOT_TOKEN
+require_env TELEGRAM_OWNER_CHAT_ID
+
+nullclaw_home="${NULLCLAW_HOME:-/nullclaw-data/runtime}"
+nullclaw_workspace="${NULLCLAW_WORKSPACE:-/nullclaw-data/workspace}"
+nullclaw_model="${NULLCLAW_MODEL:-openrouter/qwen/qwen3.6-plus}"
+gateway_port="${NULLCLAW_GATEWAY_PORT:-3000}"
+
+mkdir -p "$nullclaw_home" "$nullclaw_workspace"
+
+model_json="$(json_escape "$nullclaw_model")"
+bot_token_json="$(json_escape "$TELEGRAM_BOT_TOKEN")"
+owner_chat_id_json="$(json_escape "$TELEGRAM_OWNER_CHAT_ID")"
+gateway_port_json="$(json_escape "$gateway_port")"
+
+umask 077
+cat > "$nullclaw_home/config.json" <<EOF
+{
+  "agents": {
+    "defaults": {
+      "model": {
+        "primary": "$model_json"
+      }
+    }
+  },
+  "autonomy": {
+    "level": "full",
+    "allowed_commands": [
+      "curl *",
+      "/usr/bin/curl *",
+      "cat",
+      "echo",
+      "head",
+      "ls",
+      "pwd",
+      "tail"
+    ],
+    "allow_raw_url_chars": true,
+    "block_high_risk_commands": false,
+    "max_actions_per_hour": 20,
+    "require_approval_for_medium_risk": false,
+    "workspace_only": true
+  },
+  "channels": {
+    "cli": true,
+    "telegram": {
+      "accounts": {
+        "main": {
+          "bot_token": "$bot_token_json",
+          "allow_from": ["$owner_chat_id_json"],
+          "group_allow_from": ["$owner_chat_id_json"],
+          "group_policy": "allowlist",
+          "reply_in_private": true,
+          "status_reactions": true,
+          "streaming": true
+        }
+      }
+    }
+  },
+  "gateway": {
+    "allow_public_bind": true,
+    "host": "::",
+    "port": $gateway_port_json,
+    "require_pairing": false
+  },
+  "memory": {
+    "auto_save": true,
+    "backend": "markdown",
+    "profile": "markdown_only"
+  },
+  "models": {
+    "providers": {
+      "openrouter": {}
+    }
+  },
+  "security": {
+    "audit": {
+      "enabled": true
+    },
+    "sandbox": {
+      "backend": "auto"
+    }
+  }
+}
+EOF
+
+if [ "$#" -eq 0 ]; then
+  set -- gateway --host :: --port "$gateway_port"
+fi
+
+exec nullclaw "$@"

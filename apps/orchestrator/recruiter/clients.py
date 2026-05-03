@@ -55,13 +55,19 @@ class KanboardClient:
                 raise
 
     def get_or_create_project(self, name: str, description: str) -> int:
-        for project in self.call("getAllProjects") or []:
+        for project in self.get_projects():
             if project.get("name") == name:
                 return int(project["id"])
         return int(self.call("createProject", {"name": name, "description": description}))
 
+    def get_projects(self) -> List[Dict[str, Any]]:
+        return list(self.call("getAllProjects") or [])
+
+    def get_columns(self, project_id: int) -> List[Dict[str, Any]]:
+        return list(self.call("getColumns", {"project_id": project_id}) or [])
+
     def ensure_columns(self, project_id: int, names: List[str]) -> Dict[str, int]:
-        current = {item["title"]: int(item["id"]) for item in self.call("getColumns", {"project_id": project_id}) or []}
+        current = {item["title"]: int(item["id"]) for item in self.get_columns(project_id)}
         for name in names:
             if name not in current:
                 current[name] = int(self.call("addColumn", {"project_id": project_id, "title": name}))
@@ -69,12 +75,12 @@ class KanboardClient:
 
     def remove_unlisted_empty_columns(self, project_id: int, allowed_names: List[str]) -> None:
         allowed = set(allowed_names)
-        for column in self.call("getColumns", {"project_id": project_id}) or []:
+        for column in self.get_columns(project_id):
             if column.get("title") not in allowed:
                 self.call("removeColumn", {"column_id": int(column["id"])})
 
     def order_columns(self, project_id: int, names: List[str]) -> None:
-        columns = {item["title"]: int(item["id"]) for item in self.call("getColumns", {"project_id": project_id}) or []}
+        columns = {item["title"]: int(item["id"]) for item in self.get_columns(project_id)}
         for position, name in enumerate(names, start=1):
             column_id = columns.get(name)
             if column_id:
@@ -135,6 +141,9 @@ class KanboardClient:
 
     def get_tasks(self, project_id: int) -> List[Dict[str, Any]]:
         return list(self.call("getAllTasks", {"project_id": project_id, "status_id": 1}) or [])
+
+    def get_task(self, task_id: int) -> Dict[str, Any]:
+        return dict(self.call("getTask", {"task_id": task_id}) or {})
 
     def move_task(self, project_id: int, task_id: int, column_id: int) -> bool:
         return bool(self.call("moveTaskPosition", {"project_id": project_id, "task_id": task_id, "column_id": column_id, "position": 1}))

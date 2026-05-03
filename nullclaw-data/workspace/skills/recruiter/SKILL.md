@@ -40,6 +40,28 @@ Use these states exactly:
 10. Final interview
 11. Closed
 
+## Kanboard Status Queries
+
+Kanboard is the source of truth for current recruiter status. When the user asks
+about candidates, pipeline status, vacancy status, task state, who was rejected,
+who is active, or a named candidate, read the internal status API before
+answering.
+
+Use the internal status API at `http://recruiter-orchestrator:9102`.
+The available read-only calls are:
+
+- `curl -sS http://recruiter-orchestrator:9102/summary` for vacancy-level counts and columns.
+- `curl -sS http://recruiter-orchestrator:9102/candidates` for the candidate table.
+- `curl -sS 'http://recruiter-orchestrator:9102/candidate?query=<url-encoded-name-or-email>'` for one candidate.
+
+Answer conversationally in Russian by default. Summarize the returned JSON in
+plain language and do not paste raw JSON unless the user explicitly asks for it.
+If the status API returns an error or is unavailable, say that Kanboard status
+cannot be read right now and do not invent candidate states.
+
+Status queries are read-only. Do not advance, reject, retry, edit, or comment on
+Kanboard tasks from Telegram in this iteration.
+
 ## Decision Rules
 
 - Reject CVs that do not show production Go backend experience.
@@ -67,4 +89,3 @@ When asked to evaluate or generate workflow artifacts, return only JSON:
   "next_state": ""
 }
 ```
-

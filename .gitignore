@@ -18,6 +18,7 @@ nullclaw-data/runtime/
 nullclaw-data/state/
 nullclaw-data/daemon_state.json
 nullclaw-data/workspace/.nullclaw/
+nullclaw-data/workspace/memory/
 nullclaw-data/workspace/*.md
 
 # Python

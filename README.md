@@ -1,7 +1,7 @@
 # Aurecly Recruiter Bot MVP
 
 Aurecly is a local Docker Compose prototype for automating recruiter workflows.
-Kanboard is the durable source of truth: vacancies are Kanboard projects, candidates are Kanboard tasks, and bot decisions are written back as task comments. Email is simulated through Mailpit, browser access is protected by Authelia SSO through Traefik, and the operator dashboard is built with Streamlit.
+Kanboard is the durable source of truth: vacancies are Kanboard projects, candidates are Kanboard tasks, and bot decisions are written back as task comments. Email delivery is designed to go through an explicit outbox/dispatcher flow; Mailpit is included as the local development SMTP sandbox for inspecting captured test messages. Browser access is protected by Authelia SSO through Traefik, and the operator dashboard is built with Streamlit.
 
 The current demo vacancy is `Go Backend Developer - High-Frequency Crypto Trading`.
 Seed data includes five fictional candidates with LinkedIn-style CVs, different fit levels, and explicit keywords for screening-question generation.
@@ -13,8 +13,8 @@ Main services:
 - `traefik`: local HTTPS reverse proxy for all browser-facing services.
 - `authelia`: SSO gate in front of Kanboard, Mailpit, Grafana, dashboard, and calendar.
 - `kanboard`: task tracker and long-term bot memory.
-- `mailpit`: local SMTP and web UI for test emails.
-- `recruiter-orchestrator`: Python worker for deterministic polling, seeding, side effects, and pipeline state.
+- `mailpit`: local SMTP capture server and web UI for inspecting test emails in development.
+- `recruiter-orchestrator`: Python worker for deterministic polling, seeding, candidate decisions, and pipeline state.
 - `streamlit-dashboard`: read-only recruiter cockpit for candidate/pipeline status.
 - `nullclaw`: bot brain container; project code adds skills only, not bot source changes.
 - `radicale`: local CalDAV calendar for interview scheduling.
@@ -34,6 +34,33 @@ Important persistence:
 - `state/`: orchestrator/dashboard state; ignored by git.
 - `submissions/`: local candidate test submissions; ignored by git.
 - `seed_data/candidates.json`: canonical demo candidate profiles committed to git.
+
+## Email Delivery and Mailpit
+
+Mailpit is a local development substitute for a corporate mail server. It acts as an SMTP capture server: application code can send messages to Mailpit, Mailpit stores them locally, and the web UI lets operators inspect the subject, body, headers, and attachments without sending anything to real candidates.
+
+Mailpit is not the source of truth for recruiting state. Pipeline state lives in Kanboard and the orchestrator state files. Captured Mailpit messages are only delivery artifacts for local testing and can be deleted without changing candidate state.
+
+The orchestrator must not send email as a side effect of waking up or running `run_once()`. The intended delivery model is:
+
+```text
+pipeline event
+  -> email outbox item
+  -> policy gates
+  -> dispatcher
+  -> provider: off | mailpit | live
+  -> delivery result
+```
+
+Policy gates decide whether a generated email is suppressed, held for approval, or queued for delivery. Typical gates include delivery mode, candidate source, idempotency key, current candidate state, do-not-contact status, cooldowns, negative-decision approval, and human-time approval for interviews.
+
+Recommended delivery modes:
+
+- `off`: generate state and drafts only; do not deliver email.
+- `mailpit`: deliver queued messages to Mailpit for local inspection.
+- `live`: deliver queued messages through a real provider such as corporate SMTP or a transactional email API.
+
+Seed/demo candidates should not automatically create real outbound email. If full email-flow testing is needed, enable it explicitly in local Mailpit mode and rely on stable outbox idempotency keys so repeated polling or seeding does not create duplicate messages.
 
 ## Requirements
 
@@ -157,7 +184,7 @@ The seed command is idempotent and can be run multiple times. It:
 - overwrites each task description with the canonical LinkedIn-style CV from `seed_data/candidates.json`;
 - removes old seed-origin comments starting with `## Candidate CV`.
 
-Comments are intentionally reserved for runtime process history: bot decisions, generated questions, sent emails, parsed replies, scores, test-assignment events, sandbox results, rejections, and interview scheduling.
+Comments are intentionally reserved for runtime process history: bot decisions, generated questions, email draft and delivery events, parsed replies, scores, test-assignment events, sandbox results, rejections, and interview scheduling.
 
 ## Using the Prototype
 
@@ -168,9 +195,9 @@ https://dashboard.aurecly.localhost:8443
 ```
 
 2. Log in through Authelia with `ilya` / `aurecly-dev`.
-3. Review candidate states, scores, generated data, last emails, and activity.
+3. Review candidate states, scores, generated data, email drafts, and activity.
 4. Open Kanboard from the dashboard link to inspect the source-of-truth project and candidate tasks.
-5. Open Mailpit to inspect local outbound email.
+5. Open Mailpit only when testing the email dispatcher or captured local delivery.
 6. Open Grafana to inspect logs, metrics, and traces.
 
 Kanboard task descriptions contain the seeded CVs. Kanboard comments should contain only process events created after the bot starts working with a candidate.
@@ -189,7 +216,7 @@ The `Aurecly Overview` dashboard currently includes:
 - last pipeline run duration and recent orchestrator errors;
 - current candidate distribution by pipeline state;
 - CV screening decisions and per-candidate CV scores;
-- outbound email counters by type/status;
+- email draft and delivery activity once the outbox dispatcher is enabled;
 - Go test-runner evaluation counters;
 - Kanboard JSON-RPC latency and call counters;
 - Loki log panels filtered by Docker Compose service;
@@ -204,7 +231,6 @@ aurecly_candidates_rejected
 aurecly_candidate_state{state="..."}
 aurecly_candidate_cv_score{candidate="...",decision="..."}
 aurecly_cv_screen_total{decision="..."}
-aurecly_mail_sent_total{type="...",status="..."}
 aurecly_pipeline_runs_total
 aurecly_pipeline_run_duration_seconds
 aurecly_pipeline_last_run_timestamp_seconds
@@ -377,7 +403,7 @@ Open Mailpit:
 https://mail.aurecly.localhost:8443
 ```
 
-The prototype uses Mailpit SMTP/API for local email, not a real inbox.
+Mailpit is a local SMTP/API capture tool, not a real inbox. The current orchestrator does not send email from `run_once()`; Mailpit will only show messages after an explicit email dispatcher or manual local delivery test sends messages to it.
 
 ### Grafana Dashboard Is Empty
 
