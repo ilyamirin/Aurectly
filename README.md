@@ -80,6 +80,16 @@ Development SSO:
 - username: `ilya`
 - password: `aurecly-dev`
 
+## Screenshots
+
+Kanboard is the operational recruiting board: every vacancy is a project, every candidate is a task, and the column is the current pipeline state.
+
+![Kanboard candidate pipeline](docs/assets/kanboard-board.png)
+
+Grafana shows the recruiter runtime from an operations view: candidate counts, active/rejected split, CV scores, pipeline state, email activity, and service health.
+
+![Grafana recruiter operations dashboard](docs/assets/grafana-overview.png)
+
 ## Basic Workflow
 
 After bootstrap, all seeded candidates start in `CV received`. This column is passive. To start automated processing, move a candidate task in Kanboard to `Bot intake`.
