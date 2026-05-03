@@ -683,8 +683,7 @@ def runtime_from_env() -> RecruiterRuntime:
         email_delivery_mode=os.environ.get("EMAIL_DELIVERY_MODE", "mailpit"),
         calendar=RadicaleCalendarClient(
             os.environ["RADICALE_URL"],
-            os.environ.get("RADICALE_USERNAME", "team"),
-            os.environ.get("RADICALE_PASSWORD", "local-calendar-password"),
+            os.environ.get("RADICALE_CALENDAR_OWNER", "team"),
         )
         if os.environ.get("RADICALE_URL")
         else None,

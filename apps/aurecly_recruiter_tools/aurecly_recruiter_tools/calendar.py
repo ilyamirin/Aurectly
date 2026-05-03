@@ -47,9 +47,9 @@ class CalendarTransport(Protocol):
 
 
 class RequestsCalendarTransport:
-    def __init__(self, collection_url: str, username: str, password: str) -> None:
+    def __init__(self, collection_url: str, username: Optional[str] = None, password: Optional[str] = None) -> None:
         self.collection_url = collection_url.rstrip("/") + "/"
-        self.auth = (username, password)
+        self.auth = (username, password) if username and password else None
 
     def list_event_names(self) -> List[str]:
         response = requests.request(
@@ -91,9 +91,17 @@ class RequestsCalendarTransport:
 
 
 class RadicaleCalendarClient:
-    def __init__(self, base_url: str, username: str, password: str, calendar_name: str = "aurecly-demo", transport: Optional[CalendarTransport] = None) -> None:
-        collection_url = f"{base_url.rstrip('/')}/{username}/{calendar_name}/"
-        self.transport = transport or RequestsCalendarTransport(collection_url, username, password)
+    def __init__(
+        self,
+        base_url: str,
+        calendar_owner: str = "team",
+        password: Optional[str] = None,
+        calendar_name: str = "aurecly-demo",
+        transport: Optional[CalendarTransport] = None,
+        transport_factory=RequestsCalendarTransport,
+    ) -> None:
+        collection_url = f"{base_url.rstrip('/')}/{calendar_owner}/{calendar_name}/"
+        self.transport = transport or transport_factory(collection_url, None, password)
 
     def schedule_final_interview(self, task_id: int, candidate_name: str, candidate_email: str, vacancy_title: str) -> InterviewSlot:
         uid = f"aurecly-final-interview-task-{task_id}"

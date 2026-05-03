@@ -113,12 +113,11 @@ def radicale_demo_events() -> list[tuple[str, str]]:
     return result
 
 
-def seed_radicale_calendar(base_url: str, username: str, password: str) -> None:
-    collection = f"{base_url.rstrip('/')}/{username}/aurecly-demo/"
+def seed_radicale_calendar(base_url: str, calendar_owner: str) -> None:
+    collection = f"{base_url.rstrip('/')}/{calendar_owner}/aurecly-demo/"
     response = requests.request(
         "MKCALENDAR",
         collection,
-        auth=(username, password),
         data=(
             '<?xml version="1.0" encoding="utf-8" ?>'
             '<C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">'
@@ -134,7 +133,6 @@ def seed_radicale_calendar(base_url: str, username: str, password: str) -> None:
     for filename, event in radicale_demo_events():
         put = requests.put(
             f"{collection}{filename}",
-            auth=(username, password),
             data=event.encode("utf-8"),
             headers={"Content-Type": "text/calendar; charset=utf-8"},
             timeout=10,
@@ -170,8 +168,7 @@ def main() -> None:
         try:
             seed_radicale_calendar(
                 os.environ["RADICALE_URL"],
-                os.environ.get("RADICALE_USERNAME", "team"),
-                os.environ.get("RADICALE_PASSWORD", "local-calendar-password"),
+                os.environ.get("RADICALE_CALENDAR_OWNER", "team"),
             )
             print("seeded radicale team availability")
         except Exception as exc:

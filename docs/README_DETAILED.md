@@ -15,7 +15,7 @@ User-facing services are routed through Traefik and protected by Authelia SSO:
 - `kanboard`: vacancy, candidates, candidate state, comments, and seeded CV task bodies.
 - `mailpit`: local SMTP/API inbox for outgoing recruiter email and synthetic candidate replies.
 - `grafana`: operational dashboard provisioned from `configs/grafana/dashboards`.
-- `radicale`: local CalDAV demo calendar with seeded final-interview availability.
+- `radicale`: local CalDAV demo calendar with seeded final-interview availability. Browser access is protected by Authelia; Radicale's own HTTP authentication is disabled for this local MVP.
 - `authelia` and `traefik`: local SSO and HTTPS routing.
 
 Internal/runtime services:
@@ -25,6 +25,8 @@ Internal/runtime services:
 - `mimir`, `loki`, `tempo`: metrics, logs, and traces storage.
 
 The nullclaw container runs `scripts/nullclaw-entrypoint.sh`, which renders runtime config into `nullclaw-data/runtime/config.json` on each start. Secrets stay in `.env`; the runtime directory is ignored by git.
+
+Radicale is intentionally configured with `auth.type = none` and `rights.type = authenticated`, relying on Traefik/Authelia as the only external gate. Internal recruiter tools access `http://radicale:5232/<owner>/aurecly-demo/` without Basic Auth; the default owner path is `team`.
 
 ## Persistence Model
 

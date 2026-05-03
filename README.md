@@ -24,7 +24,7 @@ For full architecture, pipeline, email flow, observability, security, and troubl
 - `grafana`: operational dashboard.
 - `alloy`, `mimir`, `loki`, `tempo`: observability.
 - `traefik`, `authelia`: local HTTPS routing and SSO.
-- `radicale`: local demo calendar.
+- `radicale`: local demo calendar, externally protected by Authelia with no separate Radicale password.
 
 ## Quick Start
 

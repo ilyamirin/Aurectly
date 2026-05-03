@@ -52,10 +52,29 @@ class FakeTransport:
         self.created[name] = body
 
 
+class CapturingTransportFactory:
+    def __init__(self) -> None:
+        self.calls = []
+
+    def __call__(self, collection_url, username=None, password=None):
+        self.calls.append({"collection_url": collection_url, "username": username, "password": password})
+        return FakeTransport()
+
+
 class RadicaleCalendarClientTest(unittest.TestCase):
+    def test_default_transport_uses_collection_owner_without_basic_auth(self) -> None:
+        factory = CapturingTransportFactory()
+
+        RadicaleCalendarClient("http://radicale:5232", "team", transport_factory=factory)
+
+        self.assertEqual(
+            factory.calls,
+            [{"collection_url": "http://radicale:5232/team/aurecly-demo/", "username": None, "password": None}],
+        )
+
     def test_selects_earliest_free_60_minute_segment_after_existing_interview(self) -> None:
         transport = FakeTransport()
-        client = RadicaleCalendarClient("http://radicale:5232", "team", "secret", transport=transport)
+        client = RadicaleCalendarClient("http://radicale:5232", "team", transport=transport)
 
         slot = client.schedule_final_interview(
             task_id=11,
@@ -88,7 +107,7 @@ class RadicaleCalendarClientTest(unittest.TestCase):
                 "",
             ]
         )
-        client = RadicaleCalendarClient("http://radicale:5232", "team", "secret", transport=transport)
+        client = RadicaleCalendarClient("http://radicale:5232", "team", transport=transport)
 
         slot = client.schedule_final_interview(
             task_id=11,

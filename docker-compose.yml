@@ -125,8 +125,7 @@ services:
       MAILPIT_SMTP_HOST: mailpit
       MAILPIT_SMTP_PORT: 1025
       RADICALE_URL: http://radicale:5232
-      RADICALE_USERNAME: team
-      RADICALE_PASSWORD: local-calendar-password
+      RADICALE_CALENDAR_OWNER: team
       STATE_DIR: /app/state
       ASSIGNMENTS_DIR: /app/assignments
       AURECLY_RECRUITER_METRICS_DAEMON: ${AURECLY_RECRUITER_METRICS_DAEMON:-1}

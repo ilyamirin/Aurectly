@@ -29,7 +29,7 @@ echo "Verifying recruiter pending-action protocol..."
 docker compose exec -T nullclaw aurecly-recruiter next-action --json
 
 echo "Verifying Radicale demo calendar..."
-docker compose exec -T nullclaw python3 -c 'import os, requests; base=os.environ["RADICALE_URL"].rstrip("/"); auth=(os.environ["RADICALE_USERNAME"], os.environ["RADICALE_PASSWORD"]); names=["team-availability-20260505T100000Z.ics","team-availability-20260506T130000Z.ics"]; [requests.get(f"{base}/{auth[0]}/aurecly-demo/{name}", auth=auth, timeout=5).raise_for_status() for name in names]; print("radicale_events", len(names))'
+docker compose exec -T nullclaw python3 -c 'import os, requests; base=os.environ["RADICALE_URL"].rstrip("/"); owner=os.environ.get("RADICALE_CALENDAR_OWNER","team"); names=["team-availability-20260505T100000Z.ics","team-availability-20260506T130000Z.ics"]; [requests.get(f"{base}/{owner}/aurecly-demo/{name}", timeout=5).raise_for_status() for name in names]; print("radicale_events", len(names))'
 
 echo "Verifying Grafana provisioning..."
 test -s configs/grafana/dashboards/aurecly-overview.json
