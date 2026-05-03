@@ -7,7 +7,7 @@ import time
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from .calendar import RadicaleCalendarClient
-from .clients import KanboardClient, MailpitClient
+from .clients import EmailAttachment, KanboardClient, MailpitClient
 from .content import assignment_email, cv_screen_comment, email_delivered_comment, final_interview_email
 from .artifacts import (
     ArtifactValidationError,
@@ -245,6 +245,7 @@ class RecruiterRuntime:
         subject: str,
         body: str,
         idempotency_key: Optional[str] = None,
+        attachments: Optional[List[EmailAttachment]] = None,
     ) -> bool:
         key = idempotency_key or f"email:{email_type}:{task_id}:{subject}"
         if not self.store.claim_key(key):
@@ -257,6 +258,7 @@ class RecruiterRuntime:
             subject,
             body,
             headers={"X-Aurecly-Task-ID": str(task_id), "X-Aurecly-Email-Type": email_type},
+            attachments=attachments,
         )
         metrics.inc("aurecly_mail_sent_total", labels={"type": email_type, "status": "sent"})
         return True
@@ -618,7 +620,20 @@ class RecruiterRuntime:
             self.add_comment_once(task_id, "## Final interview scheduling failed", f"## Final interview scheduling failed\n\nReason: {error}")
             return {"scheduled": False, "scheduling_failed": True, "error": error}
         subject, body = final_interview_email(candidate, self.vacancy, task_id, slot)
-        email_sent = self.send_mail(task_id, "final_interview", candidate.email, subject, body, f"email:final_interview:{task_id}:{slot.calendar_uid}:{subject}")
+        attachment = EmailAttachment(
+            filename=f"final-interview-task-{task_id}.ics",
+            content_type="text/calendar",
+            content=slot.ics_body,
+        )
+        email_sent = self.send_mail(
+            task_id,
+            "final_interview",
+            candidate.email,
+            subject,
+            body,
+            f"email:final_interview:{task_id}:{slot.calendar_uid}:{subject}",
+            attachments=[attachment],
+        )
         email_status = "sent" if email_sent else ("suppressed" if self.email_delivery_mode != "mailpit" else "already sent")
         self.add_comment_once(
             task_id,

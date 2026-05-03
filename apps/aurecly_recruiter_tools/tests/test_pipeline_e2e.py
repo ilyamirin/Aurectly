@@ -79,7 +79,7 @@ class FakeMailpitClient:
         self.messages = []
         self.next_id = 1
 
-    def send(self, to_address: str, subject: str, body: str, headers=None, from_address: str = "recruiter@aurecly.test") -> None:
+    def send(self, to_address: str, subject: str, body: str, headers=None, from_address: str = "recruiter@aurecly.test", attachments=None) -> None:
         self.messages.append(
             {
                 "ID": str(self.next_id),
@@ -88,6 +88,7 @@ class FakeMailpitClient:
                 "Subject": subject,
                 "Text": body,
                 "Headers": headers or {},
+                "Attachments": attachments or [],
             }
         )
         self.next_id += 1
@@ -120,6 +121,7 @@ class FakeCalendarClient:
             starts_at="2026-05-05T10:00:00Z",
             ends_at="2026-05-05T11:00:00Z",
             calendar_uid=f"aurecly-final-interview-task-{task_id}",
+            ics_body="BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:aurecly-final-interview-task-11\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
         )
         self.events.append(
             {
@@ -319,6 +321,9 @@ class RecruiterPipelineE2ETest(unittest.TestCase):
             self.assertEqual(len(calendar.events), 1)
             self.assertIn("Final interview", mailpit.messages[-1]["Subject"])
             self.assertIn("2026-05-05T10:00:00Z", mailpit.messages[-1]["Text"])
+            self.assertEqual(mailpit.messages[-1]["Attachments"][0].filename, "final-interview-task-11.ics")
+            self.assertEqual(mailpit.messages[-1]["Attachments"][0].content_type, "text/calendar")
+            self.assertIn("BEGIN:VCALENDAR", mailpit.messages[-1]["Attachments"][0].content)
             self.assertTrue(any("## Homework test result" in item["comment"] for item in kanboard.comments))
             self.assertTrue(any("## Final interview decision" in item["comment"] for item in kanboard.comments))
             self.assertTrue(any("## Final interview scheduled" in item["comment"] for item in kanboard.comments))

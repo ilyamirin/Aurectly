@@ -165,6 +165,13 @@ class MailMessage:
     text: str
 
 
+@dataclass(frozen=True)
+class EmailAttachment:
+    filename: str
+    content_type: str
+    content: str
+
+
 class MailpitClient:
     def __init__(self, api_url: str, smtp_host: str, smtp_port: int, from_address: str = "recruiter@aurecly.test") -> None:
         self.api_url = api_url.rstrip("/")
@@ -172,7 +179,15 @@ class MailpitClient:
         self.smtp_port = smtp_port
         self.from_address = from_address
 
-    def send(self, to_address: str, subject: str, body: str, headers: Optional[Dict[str, str]] = None, from_address: Optional[str] = None) -> None:
+    def send(
+        self,
+        to_address: str,
+        subject: str,
+        body: str,
+        headers: Optional[Dict[str, str]] = None,
+        from_address: Optional[str] = None,
+        attachments: Optional[List[EmailAttachment]] = None,
+    ) -> None:
         message = EmailMessage()
         message["From"] = from_address or self.from_address
         message["To"] = to_address
@@ -180,6 +195,14 @@ class MailpitClient:
         for key, value in (headers or {}).items():
             message[key] = value
         message.set_content(body)
+        for attachment in attachments or []:
+            maintype, _, subtype = attachment.content_type.partition("/")
+            if not maintype or not subtype:
+                maintype, subtype = "application", "octet-stream"
+            if maintype == "text":
+                message.add_attachment(attachment.content, subtype=subtype, filename=attachment.filename)
+            else:
+                message.add_attachment(attachment.content.encode("utf-8"), maintype=maintype, subtype=subtype, filename=attachment.filename)
         with span("mailpit.smtp.send", to=to_address, subject=subject):
             with smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=10) as smtp:
                 smtp.send_message(message)

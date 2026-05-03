@@ -24,7 +24,7 @@ For full architecture, pipeline, email flow, observability, security, and troubl
 - `grafana`: operational dashboard.
 - `alloy`, `mimir`, `loki`, `tempo`: observability.
 - `traefik`, `authelia`: local HTTPS routing and SSO.
-- `radicale`: local demo calendar, externally protected by Authelia with no separate Radicale password.
+- `radicale`: local demo calendar, externally protected by Authelia; the demo Radicale web login uses the shared `team` namespace.
 
 ## Quick Start
 
@@ -66,7 +66,7 @@ scripts/bootstrap-demo.sh
 ```
 
 This starts the stack, seeds the Kanboard vacancy/candidates, seeds demo calendar slots, verifies Grafana provisioning, and checks the recruiter tool layer.
-The demo calendar is stored under the `team/aurecly-demo` Radicale collection by default.
+The demo calendar is stored under the `team/aurecly-demo` Radicale collection by default. In the Radicale web UI, use username `team` and any non-empty password to open the shared demo namespace.
 
 ## Local URLs
 
@@ -103,7 +103,7 @@ Nullclaw's recruiter skill then:
 4. sends screening/rejection/assignment email through Mailpit when `EMAIL_DELIVERY_MODE=mailpit`;
 5. processes candidate replies from Mailpit by `[AUR-TASK-<id>]`;
 6. evaluates Go homework with deterministic `go test` gates;
-7. creates a Radicale calendar event, emails the candidate, and moves passing candidates to `Final interview`.
+7. creates a Radicale calendar event, emails the candidate with the `.ics` invite attached, and moves passing candidates to `Final interview`.
 
 ## Useful Commands
 
@@ -170,7 +170,7 @@ This project's own code and documentation are licensed under the [MIT License](L
 
 Do not commit `.env`, generated certificates, runtime databases, Mailpit data, nullclaw runtime config, or submissions. Enable hooks with:
 
-Radicale is configured for this local MVP with its own HTTP authentication disabled. Keep it behind Traefik/Authelia and do not expose the internal `radicale:5232` service directly.
+Radicale is configured for this local MVP with its own HTTP authentication disabled. Keep it behind Traefik/Authelia and do not expose the internal `radicale:5232` service directly. The built-in Radicale web UI still asks for a username; use `team` so it opens the shared `team/aurecly-demo` collection.
 
 ```bash
 git config core.hooksPath .githooks

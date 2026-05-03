@@ -95,9 +95,8 @@ cat > "$runtime_config_path" <<EOF
     "require_pairing": false
   },
   "memory": {
-    "auto_save": true,
-    "backend": "markdown",
-    "profile": "markdown_only"
+    "auto_save": false,
+    "backend": "none"
   },
   "models": {
     "providers": {

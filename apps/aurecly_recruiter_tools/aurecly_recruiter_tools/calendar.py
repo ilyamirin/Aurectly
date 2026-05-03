@@ -25,6 +25,7 @@ class CalendarEvent:
     summary: str
     starts_at: datetime
     ends_at: datetime
+    ics_body: str
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class InterviewSlot:
     starts_at: str
     ends_at: str
     calendar_uid: str
+    ics_body: str
 
 
 class CalendarTransport(Protocol):
@@ -120,7 +122,7 @@ class RadicaleCalendarClient:
             ends_at = starts_at + timedelta(minutes=60)
             body = final_interview_event(uid, starts_at, ends_at, candidate_name, candidate_email, vacancy_title, task_id)
             self.transport.put_event(filename, body)
-            return InterviewSlot(scheduled=True, starts_at=iso_z(starts_at), ends_at=iso_z(ends_at), calendar_uid=uid)
+            return InterviewSlot(scheduled=True, starts_at=iso_z(starts_at), ends_at=iso_z(ends_at), calendar_uid=uid, ics_body=body)
         raise CalendarError("no final interview availability slot found")
 
     def list_events(self) -> List[CalendarEvent]:
@@ -163,6 +165,7 @@ def parse_first_event(name: str, body: str) -> Optional[CalendarEvent]:
         summary=fields["SUMMARY"],
         starts_at=parse_utc(fields["DTSTART"]),
         ends_at=parse_utc(fields["DTEND"]),
+        ics_body=body,
     )
 
 
@@ -191,7 +194,7 @@ def final_interview_event(uid: str, starts_at: datetime, ends_at: datetime, cand
 
 
 def slot_from_event(event: CalendarEvent) -> InterviewSlot:
-    return InterviewSlot(scheduled=True, starts_at=iso_z(event.starts_at), ends_at=iso_z(event.ends_at), calendar_uid=event.uid)
+    return InterviewSlot(scheduled=True, starts_at=iso_z(event.starts_at), ends_at=iso_z(event.ends_at), calendar_uid=event.uid, ics_body=event.ics_body)
 
 
 def unfold_ics(body: str) -> str:

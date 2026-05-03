@@ -15,7 +15,7 @@ User-facing services are routed through Traefik and protected by Authelia SSO:
 - `kanboard`: vacancy, candidates, candidate state, comments, and seeded CV task bodies.
 - `mailpit`: local SMTP/API inbox for outgoing recruiter email and synthetic candidate replies.
 - `grafana`: operational dashboard provisioned from `configs/grafana/dashboards`.
-- `radicale`: local CalDAV demo calendar with seeded final-interview availability. Browser access is protected by Authelia; Radicale's own HTTP authentication is disabled for this local MVP.
+- `radicale`: local CalDAV demo calendar with seeded final-interview availability. Browser access is protected by Authelia; Radicale's own HTTP authentication is disabled for this local MVP, and the built-in web UI uses the shared `team` namespace.
 - `authelia` and `traefik`: local SSO and HTTPS routing.
 
 Internal/runtime services:
@@ -26,7 +26,7 @@ Internal/runtime services:
 
 The nullclaw container runs `scripts/nullclaw-entrypoint.sh`, which renders runtime config into `nullclaw-data/runtime/config.json` on each start. Secrets stay in `.env`; the runtime directory is ignored by git.
 
-Radicale is intentionally configured with `auth.type = none` and `rights.type = authenticated`, relying on Traefik/Authelia as the only external gate. Internal recruiter tools access `http://radicale:5232/<owner>/aurecly-demo/` without Basic Auth; the default owner path is `team`.
+Radicale is intentionally configured with `auth.type = none` and `rights.type = authenticated`, relying on Traefik/Authelia as the only external gate. Internal recruiter tools access `http://radicale:5232/<owner>/aurecly-demo/` without Basic Auth; the default owner path is `team`. The stock Radicale web UI still asks for a username because it uses that value as the CalDAV namespace; enter `team` and any non-empty password to open the shared demo calendar.
 
 ## Persistence Model
 
@@ -85,6 +85,7 @@ Important variables:
 - `TELEGRAM_BOT_TOKEN`: Telegram bot token for the nullclaw Telegram channel.
 - `TELEGRAM_OWNER_CHAT_ID`: allowlisted Telegram owner id.
 - `NULLCLAW_MODEL`: defaults to `openrouter/qwen/qwen3.6-plus`.
+- Nullclaw runtime memory is disabled in the generated container config (`memory.backend=none`) so the minute-by-minute recruiter cron does not load growing markdown daily memory into every LLM call.
 - `EMAIL_DELIVERY_MODE`: `mailpit` by default in compose; `off` suppresses SMTP delivery; `live` is reserved and not implemented.
 - `AURECLY_RECRUITER_CRON`: enables the nullclaw scheduled recruiter agent, default `1`.
 - `AURECLY_RECRUITER_CRON_EXPRESSION`: cron schedule for the recruiter agent, default every minute.
@@ -170,7 +171,7 @@ Development SSO:
 - username: `ilya`
 - password: `aurecly-dev`
 
-Calendar browser access is protected by the same Authelia SSO gate as the other user-facing services. Radicale's own Basic Auth is intentionally disabled for the local MVP; internal tools use the owner path configured by `RADICALE_CALENDAR_OWNER`.
+Calendar browser access is protected by the same Authelia SSO gate as the other user-facing services. Radicale's own Basic Auth is intentionally disabled for the local MVP; internal tools use the owner path configured by `RADICALE_CALENDAR_OWNER`. Open `https://calendar.aurecly.localhost:8443`, then use username `team` and any non-empty password in the Radicale form to reach the shared demo calendar collection.
 
 ## Seeded Demo Data
 
@@ -209,7 +210,7 @@ Seeded Go assignments:
 
 ## Recruiter Pipeline
 
-Nullclaw is the only recruiter bot. On startup it registers a scheduled agent prompt, `Run one Aurecly recruiter cycle`, when `AURECLY_RECRUITER_CRON=1`. The Python package `aurecly_recruiter_tools` is a deterministic tool layer: it never calls an LLM provider and never makes recruiter judgments by itself.
+Nullclaw is the only recruiter bot. On startup it registers a scheduled agent prompt, `Run one Aurecly recruiter cycle`, when `AURECLY_RECRUITER_CRON=1`. The generated Nullclaw config disables markdown memory for this runtime so cron runs do not read large daily memory files before checking recruiter work. The Python package `aurecly_recruiter_tools` is a deterministic tool layer: it never calls an LLM provider and never makes recruiter judgments by itself.
 
 Current behavior:
 
@@ -238,7 +239,7 @@ Current behavior:
    - The runtime copies assignment tests into a temp workspace and runs `go test ./...` inside the nullclaw container.
    - Nullclaw reviews the deterministic test result as a strict JSON artifact.
    - The tool layer writes `## Homework submission received` and `## Homework test result`.
-   - Passing submissions schedule the earliest available 60-minute Radicale slot, send a final-interview email, write `## Final interview scheduled`, and move to `Final interview`.
+   - Passing submissions schedule the earliest available 60-minute Radicale slot, send a final-interview email with the same `.ics` event attached as `text/calendar`, write `## Final interview scheduled`, and move to `Final interview`.
    - Failing submissions move to `Test rejected`.
    - If scheduling fails, the task moves to `Test submitted` and gets `## Final interview scheduling failed` for manual handling.
 
@@ -253,7 +254,7 @@ Outbound:
 - `EMAIL_DELIVERY_MODE=mailpit` sends recruiter email via SMTP to Mailpit.
 - `EMAIL_DELIVERY_MODE=off` suppresses SMTP delivery but still allows comments/state changes.
 - `EMAIL_DELIVERY_MODE=live` is reserved and currently behaves as unsupported/suppressed.
-- Final-interview emails are sent only after a passing homework result and a successful Radicale event creation.
+- Final-interview emails are sent only after a passing homework result and a successful Radicale event creation. The outbound email includes the calendar event as `final-interview-task-<id>.ics`.
 
 Inbound:
 
@@ -349,7 +350,7 @@ Dashboard PromQL is scoped to `job="nullclaw-recruiter"` so old historical `recr
 8. Run another recruiter cycle and confirm the task reaches `Screening answered` and then `Test sent` for an advancing candidate.
 9. Reply to the assignment email with fenced Go files.
 10. Run another recruiter cycle and confirm the task reaches `Final interview` or `Test rejected`.
-11. For a passing candidate, confirm Radicale has `Final interview: <candidate>`, Mailpit has the final-interview email, and Kanboard has `## Final interview scheduled`.
+11. For a passing candidate, confirm Radicale has `Final interview: <candidate>`, Mailpit has the final-interview email with a `.ics` attachment, and Kanboard has `## Final interview scheduled`.
 12. Open Grafana and confirm candidate counts, processed mail, policy decisions, logs, and metrics update.
 
 ## CLI Reference
@@ -439,7 +440,7 @@ scripts/local_smoke.sh
 - Telegram and OpenRouter secrets belong only in `.env`.
 - Runtime nullclaw config is generated under `nullclaw-data/runtime/`, which is ignored.
 - Kanboard API token is the local MVP token `local-development-token`; do not reuse it outside local development.
-- Radicale has `auth.type = none` in `configs/radicale/config`; keep `radicale:5232` on the internal Compose network and access it externally only through Traefik with the Authelia middleware.
+- Radicale has `auth.type = none` in `configs/radicale/config`; keep `radicale:5232` on the internal Compose network and access it externally only through Traefik with the Authelia middleware. The built-in web UI is for the local demo only; use the shared username `team`.
 - Candidate email is untrusted input. The runtime parses it as data and keeps side effects behind deterministic policy gates.
 
 ## Repository Layout

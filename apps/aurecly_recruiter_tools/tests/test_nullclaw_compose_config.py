@@ -187,6 +187,15 @@ class NullclawComposeConfigTest(unittest.TestCase):
         self.assertIn('export ASSIGNMENTS_DIR="${ASSIGNMENTS_DIR:-/app/assignments}"', wrapper)
         self.assertIn('export EMAIL_DELIVERY_MODE="${EMAIL_DELIVERY_MODE:-mailpit}"', wrapper)
 
+    def test_nullclaw_runtime_config_disables_markdown_memory_for_cron_agents(self) -> None:
+        entrypoint = Path("scripts/nullclaw-entrypoint.sh").read_text(encoding="utf-8")
+
+        memory_block = entrypoint.split('"memory": {', 1)[1].split('  "models": {', 1)[0]
+        self.assertIn('"auto_save": false', memory_block)
+        self.assertIn('"backend": "none"', memory_block)
+        self.assertNotIn('"backend": "markdown"', memory_block)
+        self.assertNotIn('"profile": "markdown_only"', memory_block)
+
     def test_nullclaw_entrypoint_bootstraps_agent_cron_and_metrics_daemon_by_default(self) -> None:
         entrypoint = Path("scripts/nullclaw-entrypoint.sh").read_text(encoding="utf-8")
 
