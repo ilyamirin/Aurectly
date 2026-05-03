@@ -27,6 +27,58 @@ from .runtime_store import RuntimeStore
 TASK_TOKEN_RE = re.compile(r"\[AUR-TASK-(\d+)\]")
 
 
+def _cv_decision_from_comment(body: str) -> Optional[str]:
+    match = re.search(r"Decision:\s*\*\*([a-z_]+)\*\*", body)
+    if not match:
+        return None
+    decision = match.group(1)
+    if decision in {"advance", "reject", "manual_review"}:
+        return decision
+    return None
+
+
+def _homework_status_from_comment(body: str) -> str:
+    if "go test timed out after 30 seconds" in body.lower():
+        return "timeout"
+    if "Go tests passed: True" in body:
+        return "passed"
+    return "failed"
+
+
+def _address_value(value: Any) -> str:
+    if isinstance(value, dict):
+        return str(value.get("Address") or value.get("address") or "")
+    return str(value or "")
+
+
+def _header_value(headers: Any, name: str) -> str:
+    if not isinstance(headers, dict):
+        return ""
+    for key, value in headers.items():
+        if str(key).lower() != name.lower():
+            continue
+        if isinstance(value, list):
+            return str(value[0]) if value else ""
+        return str(value)
+    return ""
+
+
+def _email_type_from_message(message: Mapping[str, Any]) -> Optional[str]:
+    explicit_type = _header_value(message.get("Headers"), "X-Aurecly-Email-Type")
+    if explicit_type:
+        return explicit_type
+    subject = str(message.get("Subject") or "")
+    if subject.startswith("Screening questions"):
+        return "screening"
+    if subject.startswith("Update on your application"):
+        return "cv_rejection"
+    if subject.startswith("Test assignment"):
+        return "assignment"
+    if subject.startswith("Final interview"):
+        return "final_interview"
+    return None
+
+
 def extract_candidate_profile(task: Dict[str, Any]) -> CandidateProfile:
     description = str(task.get("description") or "")
     title = str(task.get("title") or "Unknown candidate")
@@ -200,12 +252,19 @@ class RecruiterRuntime:
         if self.email_delivery_mode != "mailpit":
             log_event("email_suppressed", task_id=task_id, email_type=email_type, mode=self.email_delivery_mode)
             return False
-        self.mailpit.send(to_address, subject, body, headers={"X-Aurecly-Task-ID": str(task_id)})
+        self.mailpit.send(
+            to_address,
+            subject,
+            body,
+            headers={"X-Aurecly-Task-ID": str(task_id), "X-Aurecly-Email-Type": email_type},
+        )
         metrics.inc("aurecly_mail_sent_total", labels={"type": email_type, "status": "sent"})
         return True
 
     def sync_metrics(self, tasks: List[Dict[str, Any]], columns_by_id: Dict[int, str]) -> None:
         counts = {item.value: 0 for item in CandidateState}
+        cv_screen_counts = {"advance": 0, "reject": 0, "manual_review": 0}
+        homework_evaluation_counts = {"passed": 0, "failed": 0, "timeout": 0}
         for task in tasks:
             state = task_column(task, columns_by_id)
             counts[state] = counts.get(state, 0) + 1
@@ -226,19 +285,43 @@ class RecruiterRuntime:
                     continue
                 score = int(score_match.group(1))
                 if body.startswith("## Bot CV screen"):
-                    decision = "advance" if "Decision: **advance**" in body else "reject"
+                    decision = _cv_decision_from_comment(body)
+                    if decision is None:
+                        continue
+                    cv_screen_counts[decision] = cv_screen_counts.get(decision, 0) + 1
                     metrics.set("aurecly_candidate_cv_score", score, labels={"candidate": candidate_name, "decision": decision})
                 elif body.startswith("## Bot screening evaluation"):
                     decision_match = re.search(r"Decision:\s*([a-z_]+)", body)
                     metrics.set("aurecly_candidate_screening_score", score, labels={"candidate": candidate_name, "decision": decision_match.group(1) if decision_match else "unknown"})
                 elif body.startswith("## Homework test result"):
                     passed = "Passed: True" in body
+                    homework_status = _homework_status_from_comment(body)
+                    homework_evaluation_counts[homework_status] = homework_evaluation_counts.get(homework_status, 0) + 1
                     metrics.set("aurecly_candidate_homework_score", score, labels={"candidate": candidate_name, "passed": str(passed).lower()})
+        for decision, count in cv_screen_counts.items():
+            metrics.set_counter("aurecly_cv_screen_total", count, labels={"decision": decision})
+        for status, count in homework_evaluation_counts.items():
+            metrics.set_counter("aurecly_homework_evaluations_total", count, labels={"status": status})
         processed_counts = self.store.processed_message_counts()
         for purpose in ("outbound", "screening_reply", "homework_reply"):
             metrics.set("aurecly_mail_processed_messages", processed_counts.get(purpose, 0), labels={"purpose": purpose})
         try:
-            metrics.set("aurecly_mailpit_messages_total", len(self.mailpit.list_messages()))
+            mail_messages = self.mailpit.list_messages()
+            metrics.set("aurecly_mailpit_messages_total", len(mail_messages))
+            email_counts: Dict[str, int] = {
+                "screening": 0,
+                "cv_rejection": 0,
+                "assignment": 0,
+                "final_interview": 0,
+                "unknown": 0,
+            }
+            for message in mail_messages:
+                if _address_value(message.get("From")).lower() != "recruiter@aurecly.test":
+                    continue
+                email_type = _email_type_from_message(message) or "unknown"
+                email_counts[email_type] = email_counts.get(email_type, 0) + 1
+            for email_type, count in email_counts.items():
+                metrics.set_counter("aurecly_mail_sent_total", count, labels={"type": email_type, "status": "sent"})
         except Exception as exc:
             log_event("mailpit_metrics_sync_failed", level="warning", error=str(exc))
 

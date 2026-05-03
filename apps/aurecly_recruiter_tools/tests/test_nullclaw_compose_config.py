@@ -75,6 +75,23 @@ class NullclawComposeConfigTest(unittest.TestCase):
             for expression in expressions:
                 self.assertIn("or vector(0)", expression, panel.get("title"))
 
+    def test_durable_event_counter_panels_show_current_totals(self) -> None:
+        dashboard = json.loads(Path("configs/grafana/dashboards/aurecly-overview.json").read_text(encoding="utf-8"))
+        panels = {panel.get("title"): panel for panel in dashboard.get("panels", [])}
+
+        self.assertEqual(
+            [target.get("expr", "") for target in panels["CV Screening Decisions"].get("targets", [])],
+            ['sum by (decision) (aurecly_cv_screen_total{job="nullclaw-recruiter"}) or vector(0)'],
+        )
+        self.assertEqual(
+            [target.get("expr", "") for target in panels["Email Sent"].get("targets", [])],
+            ['sum by (type,status) (aurecly_mail_sent_total{job="nullclaw-recruiter"}) or vector(0)'],
+        )
+        self.assertEqual(
+            [target.get("expr", "") for target in panels["Go Test Evaluations"].get("targets", [])],
+            ['sum by (status) (aurecly_homework_evaluations_total{job="nullclaw-recruiter"}) or vector(0)'],
+        )
+
     def test_processed_mail_panel_uses_durable_runtime_metric(self) -> None:
         dashboard = json.loads(Path("configs/grafana/dashboards/aurecly-overview.json").read_text(encoding="utf-8"))
         panels = {panel.get("title"): panel for panel in dashboard.get("panels", [])}

@@ -409,7 +409,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (decision) (increase(aurecly_cv_screen_total{job=\"nullclaw-recruiter\"}[1h])) or vector(0)",
+          "expr": "sum by (decision) (aurecly_cv_screen_total{job=\"nullclaw-recruiter\"}) or vector(0)",
           "legendFormat": "{{decision}}",
           "refId": "A"
         }
@@ -461,14 +461,14 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (type,status) (increase(aurecly_mail_sent_total{job=\"nullclaw-recruiter\"}[1h])) or vector(0)",
+          "expr": "sum by (type,status) (aurecly_mail_sent_total{job=\"nullclaw-recruiter\"}) or vector(0)",
           "legendFormat": "{{type}} {{status}}",
           "refId": "A"
         }
       ],
       "title": "Email Sent",
       "type": "timeseries",
-      "description": "In-memory event counter for emails sent during the selected time window."
+      "description": "Durable counter for emails sent by the recruiter runtime."
     },
     {
       "datasource": {
@@ -514,7 +514,7 @@
             "type": "prometheus",
             "uid": "Mimir"
           },
-          "expr": "sum by (status) (increase(aurecly_homework_evaluations_total{job=\"nullclaw-recruiter\"}[1h])) or vector(0)",
+          "expr": "sum by (status) (aurecly_homework_evaluations_total{job=\"nullclaw-recruiter\"}) or vector(0)",
           "legendFormat": "{{status}}",
           "refId": "A"
         }

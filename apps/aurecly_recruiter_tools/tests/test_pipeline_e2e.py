@@ -476,6 +476,43 @@ class RecruiterPipelineE2ETest(unittest.TestCase):
             self.assertIn('aurecly_mail_processed_messages{purpose="homework_reply"} 1.0', rendered)
             self.assertIn("aurecly_mailpit_messages_total 2.0", rendered)
 
+    def test_sync_metrics_reconstructs_event_counters_from_durable_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kanboard = FakeKanboardClient()
+            mailpit = FakeMailpitClient()
+            runtime = RecruiterRuntime(tmpdir, kanboard, mailpit, assignments_dir="assignments", email_delivery_mode="mailpit")
+            kanboard.create_comment(
+                11,
+                "## Bot CV screen\n\n"
+                "Decision: **advance**\n\n"
+                "Score: **88/100**\n\n"
+                "Reason: proceed",
+            )
+            kanboard.create_comment(
+                11,
+                "## Homework test result\n\n"
+                "Go tests passed: True\n\n"
+                "Passed: True\n\n"
+                "Score: **95/100**",
+            )
+            mailpit.send(
+                "candidate@example.test",
+                "Screening questions for Go Backend Developer [AUR-TASK-11]",
+                "body",
+                headers={"X-Aurecly-Email-Type": "screening"},
+            )
+
+            with metrics._lock:
+                metrics._counters.clear()
+                metrics._gauges.clear()
+
+            runtime.sync_metrics([kanboard.get_task(11)], {1: CandidateState.CV_RECEIVED.value})
+
+            rendered = metrics.render()
+            self.assertIn('aurecly_cv_screen_total{decision="advance"} 1.0', rendered)
+            self.assertIn('aurecly_homework_evaluations_total{status="passed"} 1.0', rendered)
+            self.assertIn('aurecly_mail_sent_total{status="sent",type="screening"} 1.0', rendered)
+
 
 if __name__ == "__main__":
     unittest.main()

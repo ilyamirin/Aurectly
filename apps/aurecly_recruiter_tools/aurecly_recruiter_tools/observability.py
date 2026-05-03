@@ -39,6 +39,11 @@ class MetricsRegistry:
         with self._lock:
             self._counters[key] = self._counters.get(key, 0.0) + amount
 
+    def set_counter(self, name: str, value: float, labels: Optional[Dict[str, Any]] = None) -> None:
+        key = (name, _labels(labels))
+        with self._lock:
+            self._counters[key] = float(value)
+
     def set(self, name: str, value: float, labels: Optional[Dict[str, Any]] = None) -> None:
         key = (name, _labels(labels))
         with self._lock:
