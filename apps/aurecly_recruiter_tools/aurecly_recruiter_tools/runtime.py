@@ -388,7 +388,6 @@ class RecruiterRuntime:
             task_id = int(action.get("task_id") or 0)
             if task_id:
                 self.add_artifact_error_comment(task_id, str(action.get("action") or "unknown"), exc)
-            self.store.claim_key(f"artifact_applied:{request_id}")
             return {"applied": False, "request_id": request_id, "reason": "artifact validation failed", "error": str(exc)}
         ctx = self.project_context()
         try:
@@ -404,7 +403,6 @@ class RecruiterRuntime:
             task_id = int(action.get("task_id") or 0)
             if task_id:
                 self.add_artifact_error_comment(task_id, str(action.get("action") or "unknown"), exc)
-            self.store.claim_key(f"artifact_applied:{request_id}")
             return {"applied": False, "request_id": request_id, "reason": "artifact validation failed", "error": str(exc)}
         self.store.claim_key(f"artifact_applied:{request_id}")
         return {"applied": True, "request_id": request_id, **result}
