@@ -611,6 +611,8 @@ class RecruiterRuntime:
             return {"action": "homework_reply", "passed": False, "decision": "duplicate"}
         metrics.inc("aurecly_mail_messages_processed_total", labels={"purpose": "homework_reply"})
         candidate = extract_candidate_profile(self.kanboard.get_task(task_id))
+        request_id = str(action.get("request_id") or f"homework_reply:{task_id}:{message_id}")
+        metadata = f"Request: {request_id}\n\nMessage: {message_id}\n\n"
         assignment = self.recorded_assignment(task_id)
         if assignment is None:
             raise ArtifactValidationError("homework reply has no recorded assignment")
@@ -618,13 +620,18 @@ class RecruiterRuntime:
         deterministic_passed = bool(test_result.get("passed"))
         passed = deterministic_passed and bool(payload["passed_recommendation"])
         score = int(payload["score"]) if passed else 0
-        self.add_comment_once(task_id, "## Homework submission received", "## Homework submission received\n\nSource: inbound email")
+        self.add_comment_once(
+            task_id,
+            f"## Homework submission received\n\nRequest: {request_id}",
+            f"## Homework submission received\n\n{metadata}Source: inbound email",
+        )
         metrics.set("aurecly_candidate_homework_score", score, labels={"candidate": candidate.name, "passed": str(passed).lower()})
         self.add_comment_once(
             task_id,
-            "## Homework test result",
+            f"## Homework test result\n\nRequest: {request_id}",
             (
                 "## Homework test result\n\n"
+                f"{metadata}"
                 f"Assignment: {assignment.slug}\n\n"
                 f"Go tests passed: {deterministic_passed}\n\n"
                 f"Passed: {passed}\n\n"
@@ -637,28 +644,51 @@ class RecruiterRuntime:
         )
         if passed:
             metrics.inc("aurecly_policy_decisions_total", labels={"decision": "final_interview", "stage": "homework"})
-            interview = self.schedule_final_interview(task_id, candidate, assignment, score)
+            interview = self.schedule_final_interview(task_id, candidate, assignment, score, request_id, message_id)
             if interview.get("scheduling_failed"):
-                self.add_comment_once(task_id, "## Final interview decision", "## Final interview decision\n\nHomework passed. Final interview scheduling requires manual handling.")
+                self.add_comment_once(
+                    task_id,
+                    f"## Final interview decision\n\nRequest: {request_id}",
+                    f"## Final interview decision\n\n{metadata}Homework passed. Final interview scheduling requires manual handling.",
+                )
                 self.move_task_to_state(project_id, task_id, CandidateState.TEST_SUBMITTED.value, column_ids)
                 return {"action": "homework_reply", "passed": passed, "score": score, "interview": interview}
-            self.add_comment_once(task_id, "## Final interview decision", "## Final interview decision\n\nHomework passed. Final interview calendar event created and candidate notification handled.")
+            self.add_comment_once(
+                task_id,
+                f"## Final interview decision\n\nRequest: {request_id}",
+                f"## Final interview decision\n\n{metadata}Homework passed. Final interview calendar event created and candidate notification handled.",
+            )
             self.move_task_to_state(project_id, task_id, CandidateState.FINAL_INTERVIEW.value, column_ids)
         else:
             self.move_task_to_state(project_id, task_id, CandidateState.TEST_REJECTED.value, column_ids)
         return {"action": "homework_reply", "passed": passed, "score": score, "interview": interview if passed else {"scheduled": False}}
 
-    def schedule_final_interview(self, task_id: int, candidate: CandidateProfile, assignment: Assignment, score: int) -> Dict[str, Any]:
+    def schedule_final_interview(
+        self,
+        task_id: int,
+        candidate: CandidateProfile,
+        assignment: Assignment,
+        score: int,
+        request_id: Optional[str] = None,
+        message_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        metadata = ""
+        marker = "## Final interview scheduling failed"
+        if request_id:
+            metadata = f"Request: {request_id}\n\n"
+            marker = f"## Final interview scheduling failed\n\nRequest: {request_id}"
+        if message_id:
+            metadata = f"{metadata}Message: {message_id}\n\n"
         if self.calendar is None:
             error = "calendar client is not configured"
-            self.add_comment_once(task_id, "## Final interview scheduling failed", f"## Final interview scheduling failed\n\nReason: {error}")
+            self.add_comment_once(task_id, marker, f"## Final interview scheduling failed\n\n{metadata}Reason: {error}")
             return {"scheduled": False, "scheduling_failed": True, "error": error}
         try:
             slot = self.calendar.schedule_final_interview(task_id, candidate.name, candidate.email, self.vacancy.title)
         except Exception as exc:
             error = str(exc)[:800]
             log_event("final_interview_scheduling_failed", level="error", task_id=task_id, error=error)
-            self.add_comment_once(task_id, "## Final interview scheduling failed", f"## Final interview scheduling failed\n\nReason: {error}")
+            self.add_comment_once(task_id, marker, f"## Final interview scheduling failed\n\n{metadata}Reason: {error}")
             return {"scheduled": False, "scheduling_failed": True, "error": error}
         subject, body = final_interview_email(candidate, self.vacancy, task_id, slot)
         attachment = EmailAttachment(
@@ -666,21 +696,26 @@ class RecruiterRuntime:
             content_type="text/calendar",
             content=slot.ics_body,
         )
+        idempotency_scope = request_id or slot.calendar_uid
         email_sent = self.send_mail(
             task_id,
             "final_interview",
             candidate.email,
             subject,
             body,
-            f"email:final_interview:{task_id}:{slot.calendar_uid}:{subject}",
+            f"email:final_interview:{task_id}:{idempotency_scope}:{subject}",
             attachments=[attachment],
         )
         email_status = "sent" if email_sent else ("suppressed" if self.email_delivery_mode != "mailpit" else "already sent")
+        scheduled_marker = "## Final interview scheduled"
+        if request_id:
+            scheduled_marker = f"## Final interview scheduled\n\nRequest: {request_id}"
         self.add_comment_once(
             task_id,
-            "## Final interview scheduled",
+            scheduled_marker,
             (
                 "## Final interview scheduled\n\n"
+                f"{metadata}"
                 f"Slot: {slot.starts_at} - {slot.ends_at} UTC\n\n"
                 f"Calendar UID: {slot.calendar_uid}\n\n"
                 f"Assignment: {assignment.slug}\n\n"

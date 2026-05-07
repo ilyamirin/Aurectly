@@ -449,6 +449,83 @@ class RecruiterPipelineE2ETest(unittest.TestCase):
             self.assertEqual(len(kanboard.comments), comment_count)
             self.assertEqual(len(mailpit.messages), mail_count)
 
+    def test_reprocessed_homework_reply_ignores_historical_markers_but_deduplicates_same_request(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kanboard = FakeKanboardClient()
+            kanboard.column = CandidateState.TEST_SENT.value
+            kanboard.create_comment(
+                11,
+                "## Coding assignment sent\n\n"
+                "Request: screening_reply:11:old-message:oldhash\n\n"
+                "Message: old-message\n\n"
+                "Assignment: cross-exchange-spread\n\n"
+                "Subject: Test assignment for Go Backend Developer - High-Frequency Crypto Trading [AUR-TASK-11]",
+            )
+            kanboard.create_comment(11, "## Homework submission received\n\nSource: inbound email")
+            kanboard.create_comment(
+                11,
+                "## Homework test result\n\nAssignment: orderbook-best-bid-ask\n\nPassed: True\n\nScore: **94/100**",
+            )
+            kanboard.create_comment(
+                11,
+                "## Final interview decision\n\nHomework passed. Final interview calendar event created and candidate notification handled.",
+            )
+            kanboard.create_comment(
+                11,
+                "## Final interview scheduled\n\n"
+                "Slot: 2026-05-01T10:00:00Z - 2026-05-01T11:00:00Z UTC\n\n"
+                "Assignment: orderbook-best-bid-ask",
+            )
+            mailpit = FakeMailpitClient()
+            calendar = FakeCalendarClient()
+            runtime = RecruiterRuntime(
+                tmpdir,
+                kanboard,
+                mailpit,
+                calendar=calendar,
+                assignments_dir="assignments",
+                email_delivery_mode="mailpit",
+                homework_evaluator=lambda body, slug, assignments_dir: {"passed": True, "score": 100, "output": f"slug={slug}"},
+            )
+            old_final_subject = "Final interview for Go Backend Developer - High-Frequency Crypto Trading [AUR-TASK-11]"
+            self.assertTrue(runtime.store.claim_key(f"email:final_interview:11:aurecly-final-interview-task-11:{old_final_subject}"))
+            mailpit.inject_candidate_reply(
+                "Re: Test assignment for Go Backend Developer - High-Frequency Crypto Trading [AUR-TASK-11]",
+                PASSING_ORDERBOOK_SOLUTION,
+            )
+
+            action = runtime.next_action()
+            self.assertEqual(action["action"], "homework_reply")
+            self.assertEqual(action["assignment"]["slug"], "cross-exchange-spread")
+            result = runtime.apply_artifact(action["request_id"], json.dumps(homework_artifact()))
+
+            self.assertTrue(result["applied"])
+            self.assertEqual(kanboard.column, CandidateState.FINAL_INTERVIEW.value)
+            self.assertEqual(len(calendar.events), 1)
+            self.assertEqual(len(mailpit.messages), 2)
+            self.assertEqual(mailpit.messages[-1]["Headers"]["X-Aurecly-Email-Type"], "final_interview")
+            submission_comments = [item["comment"] for item in kanboard.comments if item["comment"].startswith("## Homework submission received")]
+            result_comments = [item["comment"] for item in kanboard.comments if item["comment"].startswith("## Homework test result")]
+            decision_comments = [item["comment"] for item in kanboard.comments if item["comment"].startswith("## Final interview decision")]
+            scheduled_comments = [item["comment"] for item in kanboard.comments if item["comment"].startswith("## Final interview scheduled")]
+            self.assertEqual(len(submission_comments), 2)
+            self.assertEqual(len(result_comments), 2)
+            self.assertEqual(len(decision_comments), 2)
+            self.assertEqual(len(scheduled_comments), 2)
+            for comment in (submission_comments[-1], result_comments[-1], decision_comments[-1], scheduled_comments[-1]):
+                self.assertIn(f"Request: {action['request_id']}", comment)
+                self.assertIn(f"Message: {action['message_id']}", comment)
+
+            comment_count = len(kanboard.comments)
+            mail_count = len(mailpit.messages)
+            event_count = len(calendar.events)
+            duplicate = runtime.apply_artifact(action["request_id"], json.dumps(homework_artifact()))
+
+            self.assertFalse(duplicate["applied"])
+            self.assertEqual(len(kanboard.comments), comment_count)
+            self.assertEqual(len(mailpit.messages), mail_count)
+            self.assertEqual(len(calendar.events), event_count)
+
     def test_homework_uses_assignment_recorded_in_kanboard_comment(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             kanboard = FakeKanboardClient()
