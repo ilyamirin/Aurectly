@@ -146,6 +146,20 @@ def assignment_from_dict(payload: Mapping[str, Any]) -> Assignment:
     )
 
 
+def comment_field(body: str, name: str) -> str:
+    match = re.search(rf"^{re.escape(name)}:\s*(.+?)\s*$", body, re.MULTILINE)
+    return match.group(1).strip() if match else ""
+
+
+def assignment_run_id_from_comment(body: str, slug: str) -> str:
+    request = comment_field(body, "Request")
+    message = comment_field(body, "Message")
+    if request or message:
+        return f"{slug}:{content_hash(f'request:{request}:message:{message}')}"
+    subject = comment_field(body, "Subject")
+    return f"{slug}:historical:{content_hash(subject or body)}"
+
+
 def task_column(task: Dict[str, Any], columns_by_id: Dict[int, str]) -> str:
     raw_column = task.get("column_title") or task.get("column_name")
     if raw_column:
@@ -220,13 +234,18 @@ class RecruiterRuntime:
         raise ArtifactValidationError(f"unknown assignment recorded in Kanboard: {slug}")
 
     def recorded_assignment(self, task_id: int) -> Optional[Assignment]:
+        recorded = self.recorded_assignment_run(task_id)
+        return recorded[0] if recorded else None
+
+    def recorded_assignment_run(self, task_id: int) -> Optional[tuple[Assignment, str]]:
         for comment in reversed(self.kanboard.get_comments(task_id)):
             body = str(comment.get("comment") or "")
             if not body.startswith("## Coding assignment sent"):
                 continue
             match = re.search(r"^Assignment:\s*([A-Za-z0-9_.-]+)\s*$", body, re.MULTILINE)
             if match:
-                return self.assignment_by_slug(match.group(1))
+                slug = match.group(1)
+                return self.assignment_by_slug(slug), assignment_run_id_from_comment(body, slug)
         return None
 
     def recorded_screening_questions(self, task_id: int) -> List[Dict[str, str]]:
@@ -444,11 +463,11 @@ class RecruiterRuntime:
             task = self.kanboard.get_task(task_id)
             state = task_column(task, columns_by_id)
             body = str(message.get("Text") or message.get("text") or message.get("Body") or "")
-            request_id = f"{'screening_reply' if state == CandidateState.SCREENING_SENT.value else 'homework_reply'}:{task_id}:{message_id}:{content_hash(body)}"
-            if self.store.has_key(f"artifact_applied:{request_id}"):
-                continue
             candidate = extract_candidate_profile(task)
             if state == CandidateState.SCREENING_SENT.value:
+                request_id = f"screening_reply:{task_id}:{message_id}:{content_hash(body)}"
+                if self.store.has_key(f"artifact_applied:{request_id}"):
+                    continue
                 return {
                     "action": "screening_reply",
                     "request_id": request_id,
@@ -461,8 +480,12 @@ class RecruiterRuntime:
                     "schema": "screening_reply_v1",
                 }
             if state == CandidateState.TEST_SENT.value:
-                assignment = self.recorded_assignment(task_id)
-                if assignment is None:
+                recorded = self.recorded_assignment_run(task_id)
+                if recorded is None:
+                    continue
+                assignment, assignment_run_id = recorded
+                request_id = f"homework_reply:{task_id}:{assignment_run_id}:{message_id}:{content_hash(body)}"
+                if self.store.has_key(f"artifact_applied:{request_id}"):
                     continue
                 test_result = self.homework_evaluator(body, assignment.slug, self.assignments_dir)
                 return {
@@ -470,6 +493,7 @@ class RecruiterRuntime:
                     "request_id": request_id,
                     "task_id": task_id,
                     "message_id": message_id,
+                    "assignment_run_id": assignment_run_id,
                     "candidate": candidate_context(candidate, self.vacancy, task),
                     "assignment": {"slug": assignment.slug, "title": assignment.title, "summary": assignment.summary},
                     "email": {"from": from_address, "subject": subject, "body": body},
@@ -684,7 +708,7 @@ class RecruiterRuntime:
             self.add_comment_once(task_id, marker, f"## Final interview scheduling failed\n\n{metadata}Reason: {error}")
             return {"scheduled": False, "scheduling_failed": True, "error": error}
         try:
-            slot = self.calendar.schedule_final_interview(task_id, candidate.name, candidate.email, self.vacancy.title)
+            slot = self.calendar.schedule_final_interview(task_id, candidate.name, candidate.email, self.vacancy.title, run_id=request_id)
         except Exception as exc:
             error = str(exc)[:800]
             log_event("final_interview_scheduling_failed", level="error", task_id=task_id, error=error)

@@ -119,6 +119,44 @@ class RadicaleCalendarClientTest(unittest.TestCase):
         self.assertEqual(slot.starts_at, "2026-05-06T13:00:00Z")
         self.assertEqual(transport.created, {})
 
+    def test_run_scoped_final_interview_does_not_reuse_prior_task_event(self) -> None:
+        transport = FakeTransport()
+        transport.events["final-interview-task-11.ics"] = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "BEGIN:VEVENT",
+                "UID:aurecly-final-interview-task-11",
+                "DTSTART:20260505T110000Z",
+                "DTEND:20260505T120000Z",
+                "SUMMARY:Final interview: Nikita Sokolov",
+                "END:VEVENT",
+                "END:VCALENDAR",
+                "",
+            ]
+        )
+        client = RadicaleCalendarClient("http://radicale:5232", "team", transport=transport)
+
+        slot = client.schedule_final_interview(
+            task_id=11,
+            candidate_name="Nikita Sokolov",
+            candidate_email="nikita.sokolov@example.test",
+            vacancy_title="Go Backend Developer - High-Frequency Crypto Trading",
+            run_id="homework_reply:11:cross-exchange-spread:message-2:bodyhash",
+        )
+        duplicate = client.schedule_final_interview(
+            task_id=11,
+            candidate_name="Nikita Sokolov",
+            candidate_email="nikita.sokolov@example.test",
+            vacancy_title="Go Backend Developer - High-Frequency Crypto Trading",
+            run_id="homework_reply:11:cross-exchange-spread:message-2:bodyhash",
+        )
+
+        self.assertNotEqual(slot.calendar_uid, "aurecly-final-interview-task-11")
+        self.assertEqual(slot.starts_at, "2026-05-05T12:00:00Z")
+        self.assertEqual(duplicate.calendar_uid, slot.calendar_uid)
+        self.assertEqual(len(transport.created), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

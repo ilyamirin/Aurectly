@@ -96,6 +96,16 @@ class FakeMailpitClient:
     def inject_candidate_reply(self, subject: str, body: str) -> None:
         self.send("recruiter@aurecly.test", subject, body, from_address="nikita.sokolov@example.test")
 
+    def replace_last_candidate_reply(self, subject: str, body: str) -> None:
+        self.messages[-1] = {
+            **self.messages[-1],
+            "From": {"Address": "nikita.sokolov@example.test"},
+            "To": [{"Address": "recruiter@aurecly.test"}],
+            "Subject": subject,
+            "Text": body,
+            "Headers": {},
+        }
+
     def list_messages(self):
         return list(self.messages)
 
@@ -111,17 +121,22 @@ class FakeCalendarClient:
         self.fail = fail
         self.events = []
 
-    def schedule_final_interview(self, task_id: int, candidate_name: str, candidate_email: str, vacancy_title: str):
+    def schedule_final_interview(self, task_id: int, candidate_name: str, candidate_email: str, vacancy_title: str, run_id: str = ""):
         if self.fail:
             raise RuntimeError("calendar unavailable")
         from aurecly_recruiter_tools.calendar import InterviewSlot
 
+        uid = f"aurecly-final-interview-task-{task_id}"
+        if run_id:
+            from aurecly_recruiter_tools.calendar import final_interview_uid
+
+            uid = final_interview_uid(task_id, run_id)
         slot = InterviewSlot(
             scheduled=True,
             starts_at="2026-05-05T10:00:00Z",
             ends_at="2026-05-05T11:00:00Z",
-            calendar_uid=f"aurecly-final-interview-task-{task_id}",
-            ics_body="BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:aurecly-final-interview-task-11\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+            calendar_uid=uid,
+            ics_body=f"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
         )
         self.events.append(
             {
@@ -525,6 +540,51 @@ class RecruiterPipelineE2ETest(unittest.TestCase):
             self.assertEqual(len(kanboard.comments), comment_count)
             self.assertEqual(len(mailpit.messages), mail_count)
             self.assertEqual(len(calendar.events), event_count)
+
+    def test_homework_request_id_includes_latest_assignment_run_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kanboard = FakeKanboardClient()
+            kanboard.column = CandidateState.TEST_SENT.value
+            mailpit = FakeMailpitClient()
+            runtime = RecruiterRuntime(
+                tmpdir,
+                kanboard,
+                mailpit,
+                assignments_dir="assignments",
+                homework_evaluator=lambda body, slug, assignments_dir: {"passed": True, "score": 100, "output": "ok"},
+            )
+            reply_subject = "Re: Test assignment for Go Backend Developer - High-Frequency Crypto Trading [AUR-TASK-11]"
+            kanboard.create_comment(
+                11,
+                "## Coding assignment sent\n\n"
+                "Request: screening_reply:11:first-message:firsthash\n\n"
+                "Message: first-message\n\n"
+                "Assignment: orderbook-best-bid-ask\n\n"
+                "Subject: Test assignment for Go Backend Developer - High-Frequency Crypto Trading [AUR-TASK-11]",
+            )
+            mailpit.inject_candidate_reply(reply_subject, PASSING_ORDERBOOK_SOLUTION)
+
+            first = runtime.next_action()
+            self.assertEqual(first["action"], "homework_reply")
+
+            kanboard.create_comment(
+                11,
+                "## Coding assignment sent\n\n"
+                "Request: screening_reply:11:second-message:secondhash\n\n"
+                "Message: second-message\n\n"
+                "Assignment: cross-exchange-spread\n\n"
+                "Subject: Test assignment for Go Backend Developer - High-Frequency Crypto Trading [AUR-TASK-11]",
+            )
+            mailpit.replace_last_candidate_reply(reply_subject, PASSING_ORDERBOOK_SOLUTION)
+
+            second = runtime.next_action()
+
+            self.assertEqual(second["action"], "homework_reply")
+            self.assertEqual(first["message_id"], second["message_id"])
+            self.assertEqual(first["email"]["body"], second["email"]["body"])
+            self.assertNotEqual(first["request_id"], second["request_id"])
+            self.assertIn("orderbook-best-bid-ask", first["request_id"])
+            self.assertIn("cross-exchange-spread", second["request_id"])
 
     def test_homework_uses_assignment_recorded_in_kanboard_comment(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

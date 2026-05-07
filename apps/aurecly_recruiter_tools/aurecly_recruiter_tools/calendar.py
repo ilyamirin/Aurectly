@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import hashlib
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -105,9 +106,9 @@ class RadicaleCalendarClient:
         collection_url = f"{base_url.rstrip('/')}/{calendar_owner}/{calendar_name}/"
         self.transport = transport or transport_factory(collection_url, None, password)
 
-    def schedule_final_interview(self, task_id: int, candidate_name: str, candidate_email: str, vacancy_title: str) -> InterviewSlot:
-        uid = f"aurecly-final-interview-task-{task_id}"
-        filename = f"final-interview-task-{task_id}.ics"
+    def schedule_final_interview(self, task_id: int, candidate_name: str, candidate_email: str, vacancy_title: str, run_id: Optional[str] = None) -> InterviewSlot:
+        uid = final_interview_uid(task_id, run_id)
+        filename = f"{uid}.ics" if run_id else f"final-interview-task-{task_id}.ics"
         events = self.list_events()
         existing = next((event for event in events if event.uid == uid), None)
         if existing:
@@ -191,6 +192,13 @@ def final_interview_event(uid: str, starts_at: datetime, ends_at: datetime, cand
         "",
     ]
     return "\r\n".join(lines)
+
+
+def final_interview_uid(task_id: int, run_id: Optional[str] = None) -> str:
+    if not run_id:
+        return f"aurecly-final-interview-task-{task_id}"
+    run_hash = hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:12]
+    return f"aurecly-final-interview-task-{task_id}-run-{run_hash}"
 
 
 def slot_from_event(event: CalendarEvent) -> InterviewSlot:
