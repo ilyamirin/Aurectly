@@ -10,6 +10,7 @@
     "level": "full",
     "allowed_commands": [
       "aurecly-recruiter",
+      "aurecly-recruiter apply-artifact *",
       "aurecly-recruiter *",
       "cat *",
       "cat",

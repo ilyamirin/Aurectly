@@ -47,6 +47,7 @@ cat > "$runtime_config_path" <<EOF
     "level": "full",
     "allowed_commands": [
       "aurecly-recruiter",
+      "aurecly-recruiter apply-artifact *",
       "aurecly-recruiter *",
       "cat *",
       "cat",

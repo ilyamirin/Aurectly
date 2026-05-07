@@ -115,29 +115,36 @@ class NullclawComposeConfigTest(unittest.TestCase):
         end = entrypoint.index("    ],", start)
         allowlist_block = entrypoint[start:end]
 
-        required_commands = {
-            '"aurecly-recruiter"',
-            '"aurecly-recruiter *"',
-            '"cat"',
-            '"cat *"',
-            '"date"',
-            '"date *"',
-            '"echo"',
-            '"echo *"',
-            '"grep"',
-            '"grep *"',
-            '"head"',
-            '"head *"',
-            '"ls"',
-            '"ls *"',
-            '"pwd"',
-            '"tail"',
-            '"tail *"',
-            '"which"',
-            '"which *"',
-        }
-        for command in required_commands:
-            self.assertIn(command, allowlist_block)
+        actual_commands = [
+            line.strip().rstrip(",").strip('"')
+            for line in allowlist_block.splitlines()[1:]
+            if line.strip()
+        ]
+        self.assertEqual(
+            [
+                "aurecly-recruiter",
+                "aurecly-recruiter apply-artifact *",
+                "aurecly-recruiter *",
+                "cat *",
+                "cat",
+                "date",
+                "date *",
+                "echo *",
+                "echo",
+                "grep *",
+                "grep",
+                "head *",
+                "head",
+                "ls *",
+                "ls",
+                "pwd",
+                "tail *",
+                "tail",
+                "which *",
+                "which",
+            ],
+            actual_commands,
+        )
 
         forbidden_commands = [
             '"*"',
