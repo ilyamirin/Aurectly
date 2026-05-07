@@ -423,6 +423,59 @@ class RecruiterPipelineE2ETest(unittest.TestCase):
             self.assertEqual(slugs, ["cross-exchange-spread"])
             self.assertEqual(action["assignment"]["slug"], "cross-exchange-spread")
 
+    def test_screening_reply_context_omits_large_raw_task_payloads_but_keeps_reply_body(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            huge_cv = "CV-EXCERPT-START\n" + ("market-data low-latency details " * 5000) + "\nCV-TAIL-SHOULD-NOT-LEAK"
+            huge_raw_payload = "RAW-TASK-BLOB-" + ("kanboard raw payload " * 5000)
+            long_reply_body = "candidate answer\n" + ("full answer line\n" * 4000)
+            kanboard = FakeKanboardClient()
+            kanboard.column = CandidateState.SCREENING_SENT.value
+            kanboard.task["description"] = f"# Nikita Sokolov\n\nEmail: nikita.sokolov@example.test\n\n{huge_cv}"
+            kanboard.task["raw_cv_payload"] = huge_raw_payload
+            kanboard.create_comment(
+                11,
+                "## Bot CV screen\n\nRun: 100:abc\n\n## Screening questions\n\n"
+                "1. [vacancy] How do you keep Go services low latency?\n"
+                "2. [cv] What did you diagnose with pprof?",
+            )
+            mailpit = FakeMailpitClient()
+            runtime = RecruiterRuntime(tmpdir, kanboard, mailpit, assignments_dir="assignments")
+            mailpit.inject_candidate_reply("Re: Screening questions [AUR-TASK-11]", long_reply_body)
+
+            action = runtime.next_action()
+
+            self.assertEqual(action["action"], "screening_reply")
+            self.assertEqual(action["candidate"]["candidate"]["name"], "Nikita Sokolov")
+            self.assertEqual(action["candidate"]["candidate"]["email"], "nikita.sokolov@example.test")
+            self.assertIn("cv_excerpt", action["candidate"]["candidate"])
+            cv_excerpt = action["candidate"]["candidate"]["cv_excerpt"]
+            self.assertIn("CV-EXCERPT-START", cv_excerpt)
+            self.assertLessEqual(len(cv_excerpt), 1200)
+            self.assertNotIn("CV-TAIL-SHOULD-NOT-LEAK", cv_excerpt)
+            self.assertEqual(
+                action["candidate"]["task"],
+                {
+                    "id": 11,
+                    "title": "Nikita Sokolov - Go Backend Developer - High-Frequency Crypto Trading",
+                    "column": CandidateState.SCREENING_SENT.value,
+                },
+            )
+            self.assertEqual(action["candidate"]["vacancy"]["title"], "Go Backend Developer - High-Frequency Crypto Trading")
+            self.assertIn("Go", action["candidate"]["vacancy"]["stack"])
+            self.assertEqual(action["message_id"], "1")
+            self.assertTrue(action["request_id"].startswith("screening_reply:11:1:"))
+            self.assertEqual(action["email"]["subject"], "Re: Screening questions [AUR-TASK-11]")
+            self.assertEqual(action["email"]["body"], long_reply_body)
+            self.assertEqual(len(action["questions"]), 2)
+            self.assertIn("assignments", action)
+            self.assertEqual(action["schema"], "screening_reply_v1")
+            self.assertLess(len(json.dumps(action["candidate"])), 2000)
+            serialized_action = json.dumps(action)
+            self.assertNotIn("cv_text", serialized_action)
+            self.assertNotIn("description", serialized_action)
+            self.assertNotIn("CV-TAIL-SHOULD-NOT-LEAK", serialized_action)
+            self.assertNotIn("RAW-TASK-BLOB-", serialized_action)
+
     def test_failed_go_tests_cannot_be_overridden_by_positive_bot_review(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             kanboard = FakeKanboardClient()

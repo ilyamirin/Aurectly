@@ -25,6 +25,7 @@ from .runtime_store import RuntimeStore
 
 
 TASK_TOKEN_RE = re.compile(r"\[AUR-TASK-(\d+)\]")
+INBOUND_CV_EXCERPT_CHARS = 1200
 
 
 def _cv_decision_from_comment(body: str) -> Optional[str]:
@@ -107,6 +108,22 @@ def candidate_context(candidate: CandidateProfile, vacancy: VacancyProfile, task
         "candidate": {"name": candidate.name, "email": candidate.email, "cv_text": candidate.cv_text},
         "vacancy": {"title": vacancy.title, "stack": vacancy.stack},
         "task": dict(task or {}),
+    }
+
+
+def inbound_candidate_context(candidate: CandidateProfile, vacancy: VacancyProfile, task: Mapping[str, Any], column: str) -> Dict[str, Any]:
+    return {
+        "candidate": {
+            "name": candidate.name,
+            "email": candidate.email,
+            "cv_excerpt": candidate.cv_text[:INBOUND_CV_EXCERPT_CHARS],
+        },
+        "vacancy": {"title": vacancy.title, "stack": vacancy.stack},
+        "task": {
+            "id": int(task.get("id") or 0),
+            "title": str(task.get("title") or ""),
+            "column": column,
+        },
     }
 
 
@@ -437,7 +454,7 @@ class RecruiterRuntime:
                     "request_id": request_id,
                     "task_id": task_id,
                     "message_id": message_id,
-                    "candidate": candidate_context(candidate, self.vacancy, task),
+                    "candidate": inbound_candidate_context(candidate, self.vacancy, task, state),
                     "questions": self.recorded_screening_questions(task_id),
                     "email": {"from": from_address, "subject": subject, "body": body},
                     "assignments": self.assignment_options(),
