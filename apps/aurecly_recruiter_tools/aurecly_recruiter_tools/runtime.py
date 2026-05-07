@@ -547,10 +547,15 @@ class RecruiterRuntime:
             return {"action": "screening_reply", "decision": "duplicate"}
         metrics.inc("aurecly_mail_messages_processed_total", labels={"purpose": "screening_reply"})
         candidate = extract_candidate_profile(self.kanboard.get_task(task_id))
+        request_id = str(action.get("request_id") or f"screening_reply:{task_id}:{message_id}")
         parsed = payload["parsed"]
         evaluation = payload["evaluation"]
         answer_lines = "\n".join(f"{item.get('question_index')}. {item.get('answer')}" for item in parsed.get("answers", []))
-        self.add_comment_once(task_id, "## Candidate screening answers", f"## Candidate screening answers\n\n{answer_lines}")
+        self.add_comment_once(
+            task_id,
+            f"## Candidate screening answers\n\nRequest: {request_id}",
+            f"## Candidate screening answers\n\nRequest: {request_id}\n\nMessage: {message_id}\n\n{answer_lines}",
+        )
         self.move_task_to_state(project_id, task_id, CandidateState.SCREENING_ANSWERED.value, column_ids)
         score = int(evaluation["score"])
         decision = str(evaluation["decision"])
@@ -559,9 +564,11 @@ class RecruiterRuntime:
         red_flags = [str(item) for item in evaluation.get("red_flags", [])]
         self.add_comment_once(
             task_id,
-            "## Bot screening evaluation",
+            f"## Bot screening evaluation\n\nRequest: {request_id}",
             (
                 "## Bot screening evaluation\n\n"
+                f"Request: {request_id}\n\n"
+                f"Message: {message_id}\n\n"
                 f"Decision: {decision}\n\n"
                 f"Score: **{score}/100**\n\n"
                 f"Rationale: {evaluation['rationale']}\n\n"
@@ -570,15 +577,32 @@ class RecruiterRuntime:
         )
         if decision == "advance":
             assignment = assignment_from_dict(payload["assignment"])
-            self.send_assignment(project_id, task_id, candidate, assignment, column_ids)
+            self.send_assignment(project_id, task_id, candidate, assignment, column_ids, request_id, message_id)
         elif decision == "reject":
             self.move_task_to_state(project_id, task_id, CandidateState.SCREENING_REJECTED.value, column_ids)
         return {"action": "screening_reply", "decision": decision, "score": score}
 
-    def send_assignment(self, project_id: int, task_id: int, candidate: CandidateProfile, assignment: Assignment, column_ids: Dict[str, int]) -> None:
+    def send_assignment(
+        self,
+        project_id: int,
+        task_id: int,
+        candidate: CandidateProfile,
+        assignment: Assignment,
+        column_ids: Dict[str, int],
+        request_id: Optional[str] = None,
+        message_id: Optional[str] = None,
+    ) -> None:
         subject, body = assignment_email(candidate, self.vacancy, task_id, assignment)
-        if self.send_mail(task_id, "assignment", candidate.email, subject, body):
-            self.add_comment_once(task_id, "## Coding assignment sent", f"## Coding assignment sent\n\nAssignment: {assignment.slug}\n\nSubject: {subject}")
+        idempotency_key = f"email:assignment:{task_id}:{request_id}:{subject}" if request_id else None
+        if self.send_mail(task_id, "assignment", candidate.email, subject, body, idempotency_key):
+            metadata = ""
+            marker = "## Coding assignment sent"
+            if request_id:
+                metadata = f"Request: {request_id}\n\n"
+                marker = f"## Coding assignment sent\n\nRequest: {request_id}"
+            if message_id:
+                metadata = f"{metadata}Message: {message_id}\n\n"
+            self.add_comment_once(task_id, marker, f"## Coding assignment sent\n\n{metadata}Assignment: {assignment.slug}\n\nSubject: {subject}")
         self.move_task_to_state(project_id, task_id, CandidateState.TEST_SENT.value, column_ids)
 
     def apply_homework_artifact(self, task_id: int, message_id: str, action: Mapping[str, Any], artifact: Mapping[str, Any], project_id: int, column_ids: Dict[str, int]) -> Dict[str, Any]:

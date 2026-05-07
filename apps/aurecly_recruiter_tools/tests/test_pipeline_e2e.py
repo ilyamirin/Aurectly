@@ -402,6 +402,53 @@ class RecruiterPipelineE2ETest(unittest.TestCase):
             self.assertEqual(second["action"], "cv_screen")
             self.assertNotEqual(first["request_id"], second["request_id"])
 
+    def test_reprocessed_screening_reply_ignores_historical_markers_but_deduplicates_same_request(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kanboard = FakeKanboardClient()
+            kanboard.column = CandidateState.SCREENING_SENT.value
+            kanboard.create_comment(11, "## Candidate screening answers\n\n1. Old answer from a previous run")
+            kanboard.create_comment(
+                11,
+                "## Bot screening evaluation\n\nDecision: advance\n\nScore: **91/100**\n\nRationale: Old evaluation",
+            )
+            kanboard.create_comment(
+                11,
+                "## Coding assignment sent\n\n"
+                "Assignment: orderbook-best-bid-ask\n\n"
+                "Subject: Test assignment for Go Backend Developer - High-Frequency Crypto Trading [AUR-TASK-11]",
+            )
+            mailpit = FakeMailpitClient()
+            runtime = RecruiterRuntime(tmpdir, kanboard, mailpit, assignments_dir="assignments", email_delivery_mode="mailpit")
+            old_assignment_subject = "Test assignment for Go Backend Developer - High-Frequency Crypto Trading [AUR-TASK-11]"
+            self.assertTrue(runtime.store.claim_key(f"email:assignment:11:{old_assignment_subject}"))
+            mailpit.inject_candidate_reply("Re: Screening questions [AUR-TASK-11]", "fresh screening answers")
+
+            action = runtime.next_action()
+            self.assertEqual(action["action"], "screening_reply")
+            result = runtime.apply_artifact(action["request_id"], json.dumps(screening_artifact()))
+
+            self.assertTrue(result["applied"])
+            self.assertEqual(kanboard.column, CandidateState.TEST_SENT.value)
+            self.assertEqual(len(mailpit.messages), 2)
+            self.assertEqual(mailpit.messages[-1]["Headers"]["X-Aurecly-Email-Type"], "assignment")
+            answer_comments = [item["comment"] for item in kanboard.comments if item["comment"].startswith("## Candidate screening answers")]
+            evaluation_comments = [item["comment"] for item in kanboard.comments if item["comment"].startswith("## Bot screening evaluation")]
+            assignment_comments = [item["comment"] for item in kanboard.comments if item["comment"].startswith("## Coding assignment sent")]
+            self.assertEqual(len(answer_comments), 2)
+            self.assertEqual(len(evaluation_comments), 2)
+            self.assertEqual(len(assignment_comments), 2)
+            for comment in (answer_comments[-1], evaluation_comments[-1], assignment_comments[-1]):
+                self.assertIn(f"Request: {action['request_id']}", comment)
+                self.assertIn(f"Message: {action['message_id']}", comment)
+
+            comment_count = len(kanboard.comments)
+            mail_count = len(mailpit.messages)
+            duplicate = runtime.apply_artifact(action["request_id"], json.dumps(screening_artifact()))
+
+            self.assertFalse(duplicate["applied"])
+            self.assertEqual(len(kanboard.comments), comment_count)
+            self.assertEqual(len(mailpit.messages), mail_count)
+
     def test_homework_uses_assignment_recorded_in_kanboard_comment(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             kanboard = FakeKanboardClient()
